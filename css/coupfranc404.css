@@ -1,0 +1,195 @@
+/* =========================================================
+   404 — coup franc au Camp Nou (décor)
+   Palette du site : marine, blanc cassé, grenat en touches.
+   ========================================================= */
+:root {
+  --navy: #0B1F3A;
+  --navy-deep: #071426;
+  --offwhite: #F6F5F0;
+  --grenat: #A50044;
+  --font-display: "Archivo", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--navy-deep);
+  color: var(--offwhite);
+  font-family: var(--font-display);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+:where(a, button):focus-visible { outline: 2px solid var(--grenat); outline-offset: 3px; }
+
+.cf-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* assombrit les bords : regard porté vers la cage, texte lisible */
+.cf-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(7, 20, 38, 0.55) 100%),
+    linear-gradient(to top, rgba(7, 20, 38, 0.75) 0%, transparent 38%);
+}
+
+/* ---------- barre du haut ---------- */
+.cf-top {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: calc(14px + var(--safe-t)) 18px 0;
+  z-index: 10;
+}
+.cf-brand {
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 112%;
+  font-size: 1.15rem;
+  letter-spacing: -0.01em;
+}
+.cf-skip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.65em 1.1em;
+  border: 1px solid color-mix(in srgb, var(--offwhite) 40%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--navy) 55%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: var(--offwhite);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-decoration: none;
+  transition: border-color 0.3s ease, background 0.3s ease;
+}
+.cf-skip:hover { border-color: var(--offwhite); background: color-mix(in srgb, var(--grenat) 45%, transparent); }
+
+/* ---------- texte d'accueil, en bas à gauche ---------- */
+.cf-intro {
+  position: fixed;
+  left: clamp(18px, 4vw, 56px);
+  bottom: calc(clamp(22px, 5vh, 56px) + var(--safe-b));
+  max-width: min(34rem, calc(100vw - 36px));
+  z-index: 10;
+  animation: cf-in 1.2s cubic-bezier(0.2, 0.7, 0.1, 1) 0.2s both;
+}
+@keyframes cf-in {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
+}
+.cf-kicker {
+  margin: 0 0 0.9rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--offwhite) 75%, transparent);
+}
+.cf-kicker::before {
+  content: "";
+  display: inline-block;
+  width: 1.6em;
+  height: 2px;
+  margin-right: 0.7em;
+  vertical-align: middle;
+  background: var(--grenat);
+}
+.cf-title {
+  margin: 0;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 112%;
+  font-size: clamp(2rem, 5.2vw, 4.2rem);
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.cf-title span {
+  display: block;
+  color: transparent;
+  -webkit-text-stroke: 1.5px var(--offwhite);
+}
+.cf-lead {
+  margin: 1rem 0 1.4rem;
+  max-width: 28rem;
+  font-size: clamp(0.95rem, 1.4vw, 1.08rem);
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--offwhite) 85%, transparent);
+}
+.cf-home {
+  display: inline-block;
+  padding: 0.85em 1.6em;
+  border-radius: 999px;
+  background: var(--offwhite);
+  color: var(--navy);
+  font-weight: 800;
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-decoration: none;
+  transition: background 0.3s ease, color 0.3s ease;
+}
+.cf-home:hover { background: var(--grenat); color: var(--offwhite); }
+
+/* ---------- états ---------- */
+.cf-loading {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--offwhite) 70%, transparent);
+  transition: opacity 0.6s ease;
+}
+.cf-loading.is-done { opacity: 0; pointer-events: none; }
+.cf-fps {
+  position: fixed;
+  top: calc(56px + var(--safe-t));
+  left: 18px;
+  margin: 0;
+  padding: 0.3em 0.6em;
+  border-radius: 4px;
+  background: rgba(7, 20, 38, 0.7);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  z-index: 11;
+}
+.cf-noscript {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  font-family: var(--font-mono);
+}
+.cf-noscript a { color: var(--offwhite); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cf-intro { animation: none; }
+}
