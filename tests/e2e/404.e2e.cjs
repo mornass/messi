@@ -1,18 +1,11 @@
 /* =========================================================
-   Test de bout en bout de la page 404 (Playwright + Chromium).
+   Test de bout en bout de la page 404 « comparaison » (Playwright + Chromium).
 
    Prérequis : un serveur sur la racine du site, par ex.
      python3 -m http.server 8404
    puis :
      node tests/e2e/404.e2e.cjs [http://localhost:8404]
-
-   Si cdn.jsdelivr.net n'est pas joignable, THREE_LOCAL=<dossier du paquet
-   npm three@0.170.0> sert Three.js depuis le disque.
-
-   Vérifie : écran d'intro (textes, bouton Jouer, aucun lien vers le site),
-   geste ignoré avant « Jouer », sons démarrés, messages de tir raté et
-   remise du ballon (essais illimités), but (ralenti, filet, foule, « BUT ! »,
-   bouton « Retour à l'accueil »), et le lien de secours sans 3D.
+   Si cdn.jsdelivr.net n'est pas joignable : THREE_LOCAL=<dossier du paquet npm three@0.170.0>.
    ========================================================= */
 const { chromium } = require("playwright");
 const fs = require("fs"), path = require("path"), assert = require("assert/strict");
@@ -21,119 +14,92 @@ const BASE = process.argv[2] || "http://localhost:8404";
 const LOCAL = process.env.THREE_LOCAL;
 const GL = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
 
-// tirs dont l'issue est connue contre un gardien sans hasard (rnd = 0,5)
-const TIRS = {
-  but: { vitesse: 22, angle: -0.27, elevation: 0.18, effet: 1, puissance: 0.4 },
-  arret: { vitesse: 22, angle: -0.24, elevation: 0.18, effet: 1, puissance: 0.4 },
-  mur: { vitesse: 22, angle: -0.06, elevation: 0.12, effet: 0.6, puissance: 0.4 },
-  poteau: { vitesse: 26, angle: -0.27, elevation: 0.12, effet: 1, puissance: 0.6 },
-  cote: { vitesse: 22, angle: -0.3, elevation: 0.12, effet: -1, puissance: 0.4 },
-};
-
-async function page(browser, opts = {}) {
-  const p = await browser.newPage({ viewport: { width: 1366, height: 1024 } });
+async function ouvrir(browser, { sansCdn = false, requete = "?debug&vitesse=3" } = {}) {
+  const p = await browser.newPage({ viewport: { width: 1366, height: 900 } });
   const erreurs = [];
   p.on("pageerror", (e) => erreurs.push(e.message));
-  if (LOCAL) {
-    await p.route(/cdn\.jsdelivr\.net\/npm\/three@0\.170\.0\/(.*)$/, (r) => r.fulfill({
-      body: fs.readFileSync(path.join(LOCAL, r.request().url().split("three@0.170.0/")[1])), contentType: "application/javascript" }));
-  }
-  if (opts.sansCdn) await p.route(/cdn\.jsdelivr\.net/, (r) => r.abort());
+  if (LOCAL && !sansCdn) await p.route(/cdn\.jsdelivr\.net\/npm\/three@0\.170\.0\/(.*)$/, (r) => r.fulfill({
+    body: fs.readFileSync(path.join(LOCAL, r.request().url().split("three@0.170.0/")[1])), contentType: "application/javascript" }));
+  if (sansCdn) await p.route(/cdn\.jsdelivr\.net/, (r) => r.abort());
   await p.route(/fonts\.(googleapis|gstatic)/, (r) => r.abort());
-  await p.goto(`${BASE}/404.html?debug`);
+  await p.goto(`${BASE}/404.html${requete}`);
   return { p, erreurs };
 }
 
-const visibles = (p) => p.$$eval('a[href="/"]', (as) => as.filter((a) => {
-  const r = a.getBoundingClientRect(), s = getComputedStyle(a), e = a.closest(".cf-ecran, .cf-secours");
-  const cache = e && (getComputedStyle(e).visibility === "hidden" || getComputedStyle(e).display === "none" || getComputedStyle(e).opacity === "0");
-  return r.width > 0 && s.visibility !== "hidden" && s.display !== "none" && s.opacity !== "0" && !cache;
-}).length);
-
-async function tirer(p, nom) {
-  await p.waitForFunction(() => window.__cf.jeu.etat === "pret", null, { timeout: 60000 });
-  await p.evaluate((g) => window.__cf.tirer(g, { rnd: 0.5 }), TIRS[nom]);
-}
-
 (async () => {
-  const resultats = [];
-  const ok = (nom) => { resultats.push(nom); console.log("ok -", nom); };
+  const ok = [];
+  const bien = (n) => { ok.push(n); console.log("ok -", n); };
   const browser = await chromium.launch({ args: GL });
 
-  // ---------- partie complète ----------
-  const { p, erreurs } = await page(browser);
-  await p.waitForSelector("[data-cf-intro].is-on");
-  assert.equal((await p.textContent(".cf-kicker")).trim(), "Camp Nou · 01.05.2019 · Ligue des champions");
-  assert.equal((await p.textContent("#cf-title")).replace(/\s+/g, " ").trim(), "404 — Tu t'es perdu.");
-  assert.equal((await p.textContent(".cf-lead")).trim(), "Mets-le au fond pour revenir à l'accueil.");
-  assert.equal(await p.$(".cf-skip"), null);
-  assert.equal(await visibles(p), 0, "aucun lien vers le site avant le but");
-  ok("intro : textes, pas de bouton « Passer », aucun lien vers le site");
+  // ---------- animation complète ----------
+  const { p, erreurs } = await ouvrir(browser);
+  await p.waitForFunction(() => !document.querySelector("[data-cmp-lancer]").disabled, null, { timeout: 120000 });
+  assert.match(await p.textContent("#cmp-titre"), /On a trouvé une erreur/);
+  bien("intro : salle chargée, bouton « Lancer la comparaison »");
+  await p.click("[data-cmp-lancer]");
 
-  await p.waitForFunction(() => !document.querySelector("[data-cf-jouer]").disabled, null, { timeout: 90000 });
-  // un geste avant « Jouer » ne tire pas
-  const b = await p.evaluate(() => window.__cf.ecranBallon());
-  await p.mouse.move(b.x, b.y); await p.mouse.down(); await p.mouse.move(b.x, b.y - 300, { steps: 4 }); await p.mouse.up();
-  assert.equal(await p.evaluate(() => window.__cf.jeu.etat), "intro");
-  ok("geste ignoré tant qu'on n'a pas cliqué sur Jouer");
+  const ev = await p.evaluate(() => window.__cmp.EV.map((e) => e.type));
+  await p.waitForFunction(() => window.__cmp.seq.coupePosee, null, { timeout: 300000 });
+  const pose = await p.evaluate(() => ({ ...window.__cmp.seq.pose, plaqueM: window.__cmp.plaques.messi.ballons, plaqueR: window.__cmp.plaques.ronaldo.ballons }));
+  assert.deepEqual(pose, { messi: 8, ronaldo: 5, plaqueM: 8, plaqueR: 5 });
+  assert.ok(ev.indexOf("coupe") > ev.lastIndexOf("ballon"));
+  bien("8 Ballons d'Or côté Messi, 5 côté Ronaldo, puis la Coupe du monde côté Messi");
+  const a = await p.evaluate(() => window.__cmp.balance.f.a);
+  assert.ok(a > 0.3, `la balance penche côté Messi (${a.toFixed(2)} rad)`);
 
-  await p.click("[data-cf-jouer]");
-  await p.waitForFunction(() => !document.querySelector("[data-cf-intro]").classList.contains("is-on"));
-  assert.equal(await p.evaluate(() => window.__cf.jeu.etat), "pret");
-  assert.ok(await p.evaluate(() => window.__cf.son.pret), "contexte audio créé au clic");
-  ok("Jouer : intro masquée, sons démarrés (foule, sifflet)");
+  await p.waitForFunction(() => window.__cmp.balance.rompue, null, { timeout: 120000 });
+  await p.waitForFunction(() => window.__cmp.debris.length > 10, null, { timeout: 30000 });
+  bien("la balance se brise (fléau, plateaux et trophées en débris)");
 
-  // ---------- ratés : message court, ballon remis tout seul ----------
-  const attendus = { mur: "Dans le mur.", arret: "Arrêté.", poteau: "Poteau !", cote: "À côté." };
-  for (const [nom, texte] of Object.entries(attendus)) {
-    await tirer(p, nom);
-    await p.waitForFunction((t) => document.querySelector("[data-cf-msg]").textContent === t
-      && document.querySelector("[data-cf-msg]").classList.contains("is-on"), texte, { timeout: 120000 });
-    await p.waitForFunction(() => window.__cf.jeu.etat === "pret", null, { timeout: 60000 });
-    const pos = await p.evaluate(() => window.__cf.jeu.tir);
-    assert.equal(pos, null, "ballon remis au point de coup franc");
-    assert.equal(await visibles(p), 0);
-    ok(`raté (${nom}) : « ${texte} », ballon remis, on peut retirer`);
-  }
+  await p.waitForFunction(() => window.__cmp.seq.plante && window.__cmp.passeBug.uniforms.force.value > 0, null, { timeout: 120000 });
+  bien("l'écran plante : bug visuel");
+  await p.waitForFunction(() => document.querySelector("[data-cmp-bug-texte]").textContent === "ERREUR 404 — Comparaison impossible.", null, { timeout: 120000 });
+  bien("« ERREUR 404 — Comparaison impossible. »");
 
-  // ---------- but ----------
-  await tirer(p, "but");
-  await p.waitForFunction(() => window.__cf.jeu.etat === "but", null, { timeout: 120000 });
-  const lent = await p.evaluate(async () => {
-    const t0 = window.__cf.jeu.tTir; await new Promise((r) => setTimeout(r, 400)); return window.__cf.jeu.tTir - t0;
-  });
-  assert.ok(lent < 0.4 * 0.6, `ralenti (${lent.toFixed(3)} s de jeu en 0,4 s)`);
-  ok("but : ralenti");
-  await p.waitForFunction(() => window.__cf.filet.t != null && Math.abs(window.__cf.filet.A) > 0.05, null, { timeout: 120000 });
-  ok("but : le filet bouge");
-  assert.ok(await p.evaluate(() => window.__cf.anim.liesse > 0.5));
-  ok("but : la foule explose (rangées qui sautent, flashs)");
-  await p.waitForSelector("[data-cf-but].is-on");
-  assert.match(await p.textContent(".cf-but-titre"), /But/i);
-  await p.waitForSelector("[data-cf-but].is-bouton", { timeout: 30000 });
-  assert.equal(await visibles(p), 1, "un seul lien vers le site : le bouton après le but");
-  assert.equal(await p.getAttribute("[data-cf-retour]", "href"), "/");
-  ok("but : « BUT ! » puis bouton « Retour à l'accueil »");
-  await p.screenshot({ path: process.env.CAPTURE || "/dev/null" }).catch(() => {});
+  await p.waitForSelector("[data-cmp-question].is-on", { timeout: 120000 });
+  assert.match(await p.textContent("#cmp-q"), /Qui est le meilleur/);
+  bien("question : « Qui est le meilleur ? », boutons Messi et Ronaldo");
+
+  // ---------- Ronaldo : bug, puis le bouton s'enfuit ----------
+  await p.click("[data-cmp-ronaldo]");
+  await p.waitForFunction(() => document.querySelector("[data-cmp-bug-texte]").textContent === "Réponse introuvable. Réessaie.", null, { timeout: 10000 });
+  bien("Ronaldo : « Réponse introuvable. Réessaie. »");
+  await p.waitForSelector("[data-cmp-question].is-on", { timeout: 30000 });
+  await p.waitForTimeout(400);
+  const r0 = await p.$eval("[data-cmp-ronaldo]", (e) => e.getBoundingClientRect().toJSON());
+  await p.mouse.move(r0.x + r0.width / 2 - 70, r0.y + r0.height / 2, { steps: 5 });
+  await p.waitForTimeout(400);
+  const r1 = await p.$eval("[data-cmp-ronaldo]", (e) => e.getBoundingClientRect().toJSON());
+  assert.ok(Math.hypot(r1.x - r0.x, r1.y - r0.y) > 100, "le bouton Ronaldo s'est enfui");
+  // même en visant directement, il part avant le clic
+  await p.mouse.move(r1.x + r1.width / 2, r1.y + r1.height / 2);
+  await p.mouse.down(); await p.mouse.up();
+  await p.waitForTimeout(400);
+  assert.equal(await p.evaluate(() => document.querySelector("[data-cmp-question]").classList.contains("is-on")), true);
+  bien("le bouton Ronaldo s'enfuit quand on veut cliquer dessus");
+
+  // ---------- Messi : bonne réponse puis accueil ----------
+  await p.click("[data-cmp-messi]");
+  await p.waitForSelector("[data-cmp-fin].is-on");
+  assert.match(await p.textContent("[data-cmp-fin] .cmp-titre"), /Bonne réponse/);
+  await p.waitForURL(`${BASE}/`, { timeout: 15000 });
+  bien("Messi : « Bonne réponse. » puis retour à l'accueil");
   assert.deepEqual(erreurs, [], erreurs.join("\n"));
-  ok("aucune erreur JavaScript");
+  bien("aucune erreur JavaScript");
   await p.close();
 
-  // ---------- secours : CDN injoignable ----------
-  const s1 = await page(browser, { sansCdn: true });
-  await s1.p.waitForSelector(".cf-secours", { state: "visible", timeout: 30000 });
-  assert.equal(await visibles(s1.p), 1);
-  ok("secours si Three.js ne se charge pas : lien simple vers l'accueil");
-  await s1.p.close();
+  // ---------- secours : Three.js ne se charge pas ----------
+  const s1 = await ouvrir(browser, { sansCdn: true, requete: "" });
+  await s1.p.waitForSelector("[data-cmp-question].is-on", { timeout: 30000 });
+  bien("sans Three.js : la question directement");
   await browser.close();
 
   // ---------- secours : pas de WebGL ----------
-  const b2 = await chromium.launch({ args: ["--disable-webgl", "--disable-3d-apis", "--disable-gpu"] });
-  const s2 = await page(b2);
-  await s2.p.waitForSelector(".cf-secours", { state: "visible", timeout: 30000 });
-  assert.equal(await visibles(s2.p), 1);
-  ok("secours sans WebGL : lien simple vers l'accueil");
+  const b2 = await chromium.launch({ args: ["--disable-webgl", "--disable-3d-apis"] });
+  const s2 = await ouvrir(b2, { requete: "" });
+  await s2.p.waitForSelector("[data-cmp-question].is-on", { timeout: 30000 });
+  bien("sans WebGL : la question directement");
   await b2.close();
 
-  console.log(`\n${resultats.length} vérifications réussies`);
+  console.log(`\n${ok.length} vérifications réussies`);
 })().catch((e) => { console.error("ÉCHEC :", e.message); process.exit(1); });
