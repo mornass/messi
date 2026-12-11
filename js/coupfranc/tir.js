@@ -15,7 +15,7 @@ export function nouveauTir(balle, v, w, mur, gardien) {
   return { e, mur, gardien, obstacles, fini: false };
 }
 
-const FINAL = new Set(["but", "cote", "dessus"]);
+const FINAL = new Set(["cote", "dessus"]);
 
 export function avancerTir(T, dt) {
   let reste = dt;
@@ -24,7 +24,9 @@ export function avancerTir(T, dt) {
     if (T.gardien) majGardien(T.gardien, T.e.t, T.e);
     pas(T.e, h, { obstacles: T.obstacles });
     reste -= h;
-    if (FINAL.has(T.e.issue) || T.e.horsJeu || T.e.auRepos || T.e.t > 6) T.fini = true;
+    // un but continue dans le filet (jusqu'au repos, 2,5 s au plus) pour l'animation
+    const butFini = T.e.issue === "but" && (T.e.auRepos || T.e.t - T.e.tBut > 2.5);
+    if (FINAL.has(T.e.issue) || butFini || T.e.horsJeu || T.e.auRepos || T.e.t > 6) T.fini = true;
   }
   return T;
 }

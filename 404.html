@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow" />
   <meta name="theme-color" content="#0B1F3A" />
-  <title>404 · Coup franc</title>
-  <meta name="description" content="Page introuvable : un coup franc à 29 mètres, au Camp Nou, comme Messi contre Liverpool le 1er mai 2019." />
+  <title>404 · Tu t'es perdu</title>
+  <meta name="description" content="Page introuvable : un coup franc au Camp Nou, comme Messi contre Liverpool le 1er mai 2019. Marque pour revenir à l'accueil." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -23,6 +23,14 @@
       }
     }
   </script>
+  <!-- secours : si la 3D ne peut pas tourner (pas de WebGL, module non chargé), simple lien vers l'accueil -->
+  <script>
+    window.__cfSecours = function () {
+      if (window.__cfPret) return;
+      document.documentElement.classList.add("cf-sans-3d");
+    };
+    setTimeout(function () { if (!window.__cfPret) window.__cfSecours(); }, 25000);
+  </script>
 </head>
 <body>
   <!-- rendu Three.js -->
@@ -33,23 +41,40 @@
 
   <header class="cf-top">
     <span class="cf-brand">404</span>
-    <a class="cf-skip" href="/">Accueil <span aria-hidden="true">→</span></a>
+    <button class="cf-son" type="button" data-cf-son aria-pressed="true">Son</button>
   </header>
 
-  <!-- texte d'accueil -->
-  <section class="cf-intro" aria-labelledby="cf-title">
-    <p class="cf-kicker">Camp Nou · 01.05.2019 · Barça – Liverpool</p>
-    <h1 class="cf-title" id="cf-title"><span>404</span> Coup franc à 29&nbsp;m.</h1>
-    <p class="cf-lead">Cette page n'existe pas. Glisse depuis le ballon vers le but&nbsp;: la vitesse du geste donne la puissance, sa courbe donne l'effet.</p>
-    <a class="cf-home" href="/">Retour à l'accueil</a>
+  <!-- intro -->
+  <section class="cf-ecran cf-intro is-on" data-cf-intro aria-labelledby="cf-title">
+    <div class="cf-carte">
+      <p class="cf-kicker">Camp Nou · 01.05.2019 · Ligue des champions</p>
+      <h1 class="cf-title" id="cf-title"><span>404</span> — Tu t'es perdu.</h1>
+      <p class="cf-lead">Mets-le au fond pour revenir à l'accueil.</p>
+      <button class="cf-jouer" type="button" data-cf-jouer disabled>Jouer</button>
+      <p class="cf-aide">Glisse depuis le ballon vers le but&nbsp;: la vitesse du geste donne la puissance, sa courbe donne l'effet.</p>
+    </div>
   </section>
 
+  <!-- messages courts (raté, aide) -->
   <p class="cf-msg" data-cf-msg aria-live="polite"></p>
+
+  <!-- but : seul retour possible vers le site -->
+  <section class="cf-ecran cf-but" data-cf-but aria-live="assertive" aria-label="But">
+    <h2 class="cf-but-titre">But&nbsp;!</h2>
+    <a class="cf-retour" href="/" data-cf-retour>Retour à l'accueil</a>
+  </section>
+
+  <!-- secours sans 3D -->
+  <div class="cf-secours" data-cf-secours>
+    <p class="cf-secours-texte"><span>404</span> Page introuvable.</p>
+    <a class="cf-retour" href="/">Retour à l'accueil</a>
+  </div>
+
   <p class="cf-loading" data-cf-loading>Chargement du stade…</p>
   <p class="cf-fps" data-cf-fps hidden></p>
 
-  <noscript><p class="cf-noscript">Page introuvable. <a href="/">Retour à l'accueil</a></p></noscript>
+  <noscript><style>.cf-secours { display: grid !important; } .cf-intro, .cf-loading { display: none !important; }</style></noscript>
 
-  <script type="module" src="/js/coupfranc404.js"></script>
+  <script type="module" src="/js/coupfranc404.js" onerror="window.__cfSecours()"></script>
 </body>
 </html>

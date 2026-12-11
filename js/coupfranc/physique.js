@@ -27,7 +27,14 @@ export const G = 9.81;
 export const TAU_SPIN = 6;
 export const PAS = 1 / 240;
 
-export const CAGE = { demiLargeur: 3.66, hauteur: 2.44, poteau: 0.06, profondeur: 2.0 };
+// filet : fond incliné, 2,2 m de profondeur au sol, 1,2 m sous la barre (comme la cage de la scène)
+export const CAGE = { demiLargeur: 3.66, hauteur: 2.44, poteau: 0.06, profondeur: 2.2, profondeurHaut: 1.2 };
+
+/** z du fond du filet à la hauteur y. */
+export function fondFilet(y) {
+  const k = Math.min(1, Math.max(0, y / CAGE.hauteur));
+  return -(CAGE.profondeur - (CAGE.profondeur - CAGE.profondeurHaut) * k);
+}
 
 /** Nouvel état : position p, vitesse v, spin w (rad/s), tous en {x, y, z}. */
 export function etat(p, v, w = { x: 0, y: 0, z: 0 }) {
@@ -113,7 +120,7 @@ export function pas(e, dt = PAS, o = {}) {
   if (o.obstacles && !e.dansLeBut) {
     for (const c of o.obstacles(e.t)) {
       if (chocCapsule(e, c.a, c.b, c.r, c.restitution) && e.issue !== "but") {
-        e.issue = c.type; e.touche = e.touche || c.type;
+        e.issue = c.type; e.touche = e.touche || c.type; e.tTouche ??= e.t;
       }
     }
   }
@@ -121,15 +128,15 @@ export function pas(e, dt = PAS, o = {}) {
   const L = CAGE.demiLargeur + CAGE.poteau, H = CAGE.hauteur + CAGE.poteau;
   // montants et barre transversale
   if (p.y < H + CAGE.poteau && Math.abs(p.z) < 0.5) {
-    for (const x of [-L, L]) if (rebondSurCylindre(e, x, 0, 0, "y", 0.7) && !e.issue) e.issue = "poteau";
+    for (const x of [-L, L]) if (rebondSurCylindre(e, x, 0, 0, "y", 0.7)) { e.montant = true; e.tTouche ??= e.t; if (!e.issue) e.issue = "poteau"; }
   }
   if (Math.abs(p.x) < L && Math.abs(p.z) < 0.5) {
-    if (rebondSurCylindre(e, 0, H, 0, "x", 0.7) && !e.issue) e.issue = "barre";
+    if (rebondSurCylindre(e, 0, H, 0, "x", 0.7)) { e.montant = true; e.tTouche ??= e.t; if (!e.issue) e.issue = "barre"; }
   }
   // franchissement de la ligne de but (centre du ballon entièrement derrière la ligne)
   if (zAvant > -BALLON.r && p.z <= -BALLON.r) {
     const dedans = Math.abs(p.x) < CAGE.demiLargeur - BALLON.r * 0.2 && p.y < CAGE.hauteur;
-    if (dedans) { e.issue = "but"; e.dansLeBut = true; }
+    if (dedans) { e.issue = "but"; e.dansLeBut = true; e.tBut = e.t; }
     else if (!e.issue || e.issue === "poteau" || e.issue === "barre") e.issue = p.y >= CAGE.hauteur && Math.abs(p.x) < L ? "dessus" : "cote";
     else if (e.issue === "mur" || e.issue === "arret") e.horsJeu = true;   // dévié en corner : l'issue reste
   }
@@ -137,7 +144,8 @@ export function pas(e, dt = PAS, o = {}) {
   if (e.dansLeBut) {
     const f = Math.exp(-6 * dt);
     v.x *= f; v.z *= f;
-    if (p.z < -CAGE.profondeur + BALLON.r) { p.z = -CAGE.profondeur + BALLON.r; v.z = Math.max(0, v.z) * 0.2; }
+    const fond = fondFilet(p.y) + BALLON.r;
+    if (p.z < fond) { p.z = fond; v.z = Math.max(0, v.z) * 0.2; e.auFond ??= e.t; }
     if (Math.abs(p.x) > CAGE.demiLargeur - BALLON.r) { p.x = Math.sign(p.x) * (CAGE.demiLargeur - BALLON.r); v.x *= -0.2; }
     if (p.y > CAGE.hauteur - BALLON.r) { p.y = CAGE.hauteur - BALLON.r; v.y = Math.min(0, v.y); }
   }

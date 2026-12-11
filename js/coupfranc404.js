@@ -1,9 +1,14 @@
 /* =========================================================
    404 — coup franc au Camp Nou (01.05.2019, contre Liverpool)
-   Étape 1 : le décor. Étape 2 : le tir au geste (souris ou doigt), la
-   physique (js/coupfranc/physique.js), le mur de 4 joueurs et le gardien
-   (mur.js, gardien.js), sur des personnages 3D animés (Xbot de Three.js,
+   Le jeu : on ne revient sur le site qu'en marquant.
+   Intro (« Jouer ») → tir au geste (souris ou doigt) → raté : message court,
+   ballon remis tout seul, essais illimités → but : ralenti, filet qui bouge,
+   foule qui explose, « BUT ! », bouton « Retour à l'accueil ».
+   Physique : js/coupfranc/physique.js ; mur et gardien : mur.js, gardien.js ;
+   sons générés par le code : son.js ; personnages 3D animés (Xbot de Three.js,
    tenues peintes par zones ; voir docs/personnages-mixamo.md).
+   Seule exception : sans WebGL (ou si Three.js ne se charge pas), un simple
+   lien vers l'accueil (voir le script de secours dans 404.html).
 
    Three.js 0.170 en modules (jsDelivr, importmap dans 404.html).
    Repère : x = largeur (±34 m), z = longueur ; ligne de but en z = 0,
@@ -32,6 +37,7 @@ import { lireGeste, lancer } from "/js/coupfranc/geste.js";
 import { nouveauTir, avancerTir } from "/js/coupfranc/tir.js";
 import { creerMur, hauteurSaut, MUR } from "/js/coupfranc/mur.js";
 import { creerGardien, pose as poseGardien } from "/js/coupfranc/gardien.js";
+import { creerSon } from "/js/coupfranc/son.js";
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -45,11 +51,21 @@ const C = {
 const PITCH = { halfW: 34, len: 105 };
 const GOAL = { halfW: 3.66, h: 2.44, post: 0.06, depthTop: 1.2, depthBottom: 2.2 };
 const BALL = { r: 0.11, x: 3.4, z: 28.6 };             // ≈ 28,8 m du milieu de la cage
-const EYE = 1.6, BEHIND = 3.0;                       // le ballon reste dans le bas du cadre
+const EYE = 1.6, BEHIND = 3.0;
+// fond du filet de la cage visée, déformé quand le ballon s'y loge
+const filet = { maillage: null, base: null, t: null, ix: 0, iy: 0, A: 0, amp: 1 };                       // le ballon reste dans le bas du cadre
 
 /* ---------- rendu ---------- */
 const canvas = $("[data-cf-canvas]");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+// seule exception au « marquer pour sortir » : sans WebGL, lien simple vers l'accueil
+function webglDispo() {
+  try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); }
+  catch { return false; }
+}
+if (!webglDispo()) { window.__cfSecours?.(); throw new Error("WebGL indisponible : lien de secours affiché"); }
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" }); }
+catch (err) { window.__cfSecours?.(); throw err; }
 let pixelRatio = Math.min(window.devicePixelRatio || 1, LOW ? 1.5 : 2);
 renderer.setPixelRatio(pixelRatio);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -313,7 +329,10 @@ function makeGoal(zLine, sign) {
     netPanel([[-hw, 0, 0], [-hw, 0, dB], [-hw, H, dT], [-hw, H, 0]], 8, 10, (u, v) => [-0.08 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v), 0, 0]),
     netPanel([[hw, 0, 0], [hw, 0, dB], [hw, H, dT], [hw, H, 0]], 8, 10, (u, v) => [0.08 * Math.sin(Math.PI * u) * Math.sin(Math.PI * v), 0, 0]),
   ];
-  for (const geo of panels) { const m = new THREE.Mesh(geo, net); m.castShadow = true; m.receiveShadow = true; g.add(m); }
+  panels.forEach((geo, i) => {
+    const m = new THREE.Mesh(geo, net); m.castShadow = true; m.receiveShadow = true; g.add(m);
+    if (sign < 0 && i === 1) { filet.maillage = m; filet.base = geo.attributes.position.array.slice(); }
+  });
   g.position.z = zLine;
   scene.add(g);
 }
@@ -418,7 +437,7 @@ function stripTex(fill, line, dots) {
   }, { repeat: [1, 1] });
 }
 
-const anim = { flashes: null, life: null, boards: null };
+const anim = { flashes: null, life: null, boards: null, tiers: [], liesse: 0 };
 function makeStadium() {
   // fossé / pelouse de bord, mur bas
   const tiers = [
@@ -427,7 +446,9 @@ function makeStadium() {
     [34, 25, 58, 44, 30, 0.34, 3603],
   ];
   for (const [d0, y0, d1, y1, rows, k, s] of tiers) {
-    band(d0, y0, d1, y1, new THREE.MeshBasicMaterial({ map: crowdTex(rows, s), color: new THREE.Color(k, k, k), side: THREE.DoubleSide }), 20, [1.45, 0.75]);
+    const mat = new THREE.MeshBasicMaterial({ map: crowdTex(rows, s), color: new THREE.Color(k, k, k), side: THREE.DoubleSide });
+    band(d0, y0, d1, y1, mat, 20, [1.45, 0.75]);
+    anim.tiers.push({ map: mat.map, rows });
   }
   band(0, 0, 0, 0.9, new THREE.MeshBasicMaterial({ map: stripTex("#0a1528", "#A50044", false), side: THREE.DoubleSide }), 16);
   // anneaux lumineux entre les niveaux (bandeaux LED unis, sans publicité)
@@ -705,7 +726,7 @@ Promise.all([charger(PERSONNAGES.mur.fichier), charger(PERSONNAGES.gardien.fichi
   scene.add(g.pivot);
   joueurs.gardien = g;
   joueurs.pret = true;
-}).catch((err) => console.warn("Personnages non chargés :", err));
+}).catch((err) => { joueurs.echec = true; console.warn("Personnages non chargés :", err); });
 
 const qBras = new THREE.Quaternion(), axeZ = new THREE.Vector3(0, 0, 1);
 function majJoueurs(dt, tTir) {
@@ -748,11 +769,13 @@ function majJoueurs(dt, tTir) {
    ========================================================= */
 const traceCv = $("[data-cf-trace]"), traceCtx = traceCv.getContext("2d");
 const msgEl = $("[data-cf-msg]");
-const MESSAGES = {
-  but: "But !", arret: "Arrêt du gardien", mur: "Dans le mur", poteau: "Poteau !", barre: "Sur la barre !",
-  cote: "À côté", dessus: "Au-dessus", court: "Trop court",
+const ui = {
+  intro: $("[data-cf-intro]"), jouer: $("[data-cf-jouer]"), but: $("[data-cf-but]"),
+  retour: $("[data-cf-retour]"), son: $("[data-cf-son]"),
 };
-const jeu = { etat: "pret", geste: null, trace: [], traceAlpha: 0, tir: null, tTir: null, finA: 0 };
+const son = creerSon();
+// états : intro → pret → vol → (rate → pret) | but (fin : bouton « Retour à l'accueil »)
+const jeu = { etat: "intro", geste: null, trace: [], traceAlpha: 0, tir: null, tTir: null, tBut: 0, sonTouche: false };
 const vBall = new THREE.Vector3();
 
 function ecranBallon() {
@@ -764,12 +787,38 @@ function ecranBallon() {
   return { x, y, r };
 }
 
-function message(txt, ms = 1600) {
+function message(txt, ms = 1600, petit = false) {
   msgEl.textContent = txt;
+  msgEl.classList.toggle("is-petit", petit);
   msgEl.classList.add("is-on");
   clearTimeout(message.t);
   message.t = setTimeout(() => msgEl.classList.remove("is-on"), ms);
 }
+
+/** Message court d'un tir raté, d'après ce que le ballon a touché en premier. */
+function messageRate(e) {
+  if (e.touche === "mur") return "Dans le mur.";
+  if (e.touche === "arret") return "Arrêté.";
+  if (e.montant) return "Poteau !";
+  return "À côté.";
+}
+
+// son : préférence mémorisée (si le stockage est disponible)
+try { if (localStorage.getItem("cf-son") === "0") { son.couper(true); ui.son.setAttribute("aria-pressed", "false"); } } catch { /* stockage indisponible */ }
+ui.son.addEventListener("click", () => {
+  const muet = son.actif;
+  son.couper(muet);
+  ui.son.setAttribute("aria-pressed", String(!muet));
+  try { localStorage.setItem("cf-son", muet ? "0" : "1"); } catch { /* stockage indisponible */ }
+});
+
+ui.jouer.addEventListener("click", () => {
+  son.demarrer();
+  son.sifflet();
+  ui.intro.classList.remove("is-on");
+  jeu.etat = "pret";
+  setTimeout(() => { if (jeu.etat === "pret") message("Glisse depuis le ballon vers le but", 2200, true); }, 500);
+});
 
 function versLeBut(e) {
   if (e.target.closest("a, button")) return;
@@ -777,13 +826,12 @@ function versLeBut(e) {
   jeu.geste = [{ x: e.clientX, y: e.clientY, t: e.timeStamp }];
   jeu.trace = [{ x: e.clientX, y: e.clientY }];
   jeu.traceAlpha = 1;
-  canvas.setPointerCapture?.(e.pointerId);
 }
 addEventListener("pointerdown", versLeBut);
 addEventListener("pointermove", (e) => {
   if (!jeu.geste) return;
   for (const ev of e.getCoalescedEvents ? e.getCoalescedEvents() : [e]) {
-    jeu.geste.push({ x: ev.clientX, y: ev.clientY, t: ev.timeStamp || performance.now() });
+    jeu.geste.push({ x: ev.clientX, y: ev.clientY, t: ev.timeStamp || e.timeStamp });
     jeu.trace.push({ x: ev.clientX, y: ev.clientY });
   }
 }, { passive: true });
@@ -794,52 +842,91 @@ function finGeste() {
   if (!jeu.geste) return;
   const pts = jeu.geste;
   jeu.geste = null;
+  if (jeu.etat !== "pret") return;
   const b = ecranBallon();
   const g = lireGeste(pts, { balle: b, rayonDepart: Math.max(70, b.r * 4), hauteur: innerHeight });
   if (!g.ok) {
-    if (g.raison === "depart") message("Pars du ballon", 1100);
-    else if (g.raison === "bas") message("Glisse vers le but", 1100);
+    if (g.raison === "depart") message("Pars du ballon", 1100, true);
+    else if (g.raison === "bas") message("Glisse vers le but", 1100, true);
     return;
   }
   jeu.dernierGeste = { ...g, points: pts.length, duree: pts[pts.length - 1].t - pts[0].t };
   tirer(g);
 }
 
-function tirer(g) {
+function tirer(g, opts = {}) {
   const L = lancer(g, { x: BALL.x, y: BALL.r, z: BALL.z });
-  gardien = creerGardien();
+  gardien = creerGardien(opts.rnd != null ? { rnd: () => opts.rnd } : {});
   if (joueurs.gardien) joueurs.gardien.cap.rotation.y = Math.atan2(BALL.x - gardien.x, BALL.z - gardien.z);
   jeu.tir = nouveauTir({ x: BALL.x, y: BALL.r, z: BALL.z }, L.v, L.w, mur, gardien);
   jeu.tTir = 0;
+  jeu.sonTouche = false;
   jeu.etat = "vol";
-  document.body.classList.add("is-tir");
+  son.frappe(0.6 + 0.4 * (g.puissance ?? 0.7));
+  son.tension(true);
 }
 
 function majTir(dt) {
-  if (jeu.etat !== "vol") return;
+  if (!jeu.tir) return;
   const T = jeu.tir;
-  avancerTir(T, dt);
+  if (!T.fini) avancerTir(T, dt);
   jeu.tTir = T.e.t;
-  ballMesh.position.set(T.e.p.x, T.e.p.y, T.e.p.z);
-  // rotation : effet (spin vertical) + roulement apparent
+  // filet : le ballon touche le fond → le filet se tend puis oscille
+  //  (ballon lent qui ne va pas au fond : le filet bouge quand même, moins fort)
+  if (T.e.dansLeBut && filet.t == null && (T.e.auFond != null || jeu.tBut > 0.25)) {
+    filet.t = 0; filet.ix = T.e.p.x; filet.iy = Math.max(0.3, T.e.p.y);
+    filet.amp = Math.min(1, Math.max(0.35, Math.hypot(T.e.v.x, T.e.v.y, T.e.v.z) / 18));
+  }
+  ballMesh.position.set(T.e.p.x, T.e.p.y, T.e.p.z - (filet.t != null && T.e.auFond != null ? filet.A : 0));
   const sp = Math.hypot(T.e.v.x, T.e.v.z);
   ballMesh.rotation.y += T.e.w.y * dt;
   ballMesh.rotation.x -= (sp / BALL.r) * dt * 0.15;
-  // annonce dès que l'issue change (mur, gardien, poteau…), « But ! » prioritaire
-  if (T.e.issue && T.e.issue !== jeu.annonce) {
-    jeu.annonce = T.e.issue;
-    message(MESSAGES[T.e.issue] || "", T.e.issue === "but" ? 2600 : 1900);
-  }
-  if (T.fini && !jeu.finA) jeu.finA = performance.now();
-  if (jeu.finA && performance.now() - jeu.finA > (T.e.issue === "but" ? 2600 : 1800)) reinitialiser();
+  // premier contact : son du montant
+  if (T.e.tTouche != null && !jeu.sonTouche) { jeu.sonTouche = true; if (T.e.montant) son.poteau(); }
+  if (jeu.etat !== "vol") return;
+  if (T.e.issue === "but") { but(); return; }
+  // raté : issue définitive, ou ballon dévié depuis 0,9 s (on n'attend pas qu'il s'arrête)
+  if (T.fini || (T.e.tTouche != null && T.e.t - T.e.tTouche > 0.9)) rate();
+}
+
+function rate() {
+  jeu.etat = "rate";
+  message(messageRate(jeu.tir.e), 1500);
+  son.clameur("rate");
+  son.tension(false);
+  setTimeout(reinitialiser, 1800);
+}
+
+function but() {
+  jeu.etat = "but";
+  jeu.tBut = 0;
+  son.clameur("but");
+  anim.liesse = 1;
+  setTimeout(() => ui.but.classList.add("is-on"), 450);
+  setTimeout(() => { ui.but.classList.add("is-bouton"); ui.retour.focus({ preventScroll: true }); }, 2400);
 }
 
 function reinitialiser() {
-  jeu.etat = "pret"; jeu.tir = null; jeu.tTir = null; jeu.finA = 0; jeu.annonce = null;
+  jeu.etat = "pret"; jeu.tir = null; jeu.tTir = null; jeu.sonTouche = false;
   mur.tFrappe = null;
   gardien = creerGardien();
   ballMesh.position.set(BALL.x, BALL.r, BALL.z);
-  document.body.classList.remove("is-tir");
+  son.sifflet(0.28);
+}
+
+function majFilet(dt) {
+  if (filet.t == null || !filet.maillage) return;
+  filet.t += dt;
+  const t = filet.t;
+  // tension puis oscillation amortie (~1,3 Hz)
+  filet.A = 0.42 * filet.amp * (1 - Math.exp(-22 * t)) * Math.exp(-1.9 * t) * Math.cos(2 * Math.PI * 1.3 * t);
+  const pos = filet.maillage.geometry.attributes.position, b = filet.base;
+  for (let i = 0; i < pos.count; i++) {
+    const x = b[i * 3], y = b[i * 3 + 1];
+    const g = Math.exp(-((x - filet.ix) ** 2 + (y - filet.iy) ** 2) / 0.6);
+    pos.array[i * 3 + 2] = b[i * 3 + 2] - filet.A * g;
+  }
+  pos.needsUpdate = true;
 }
 
 function dessinerTrace(dt) {
@@ -884,10 +971,15 @@ function frame(now) {
   look.x += (look.tx - look.x) * (1 - Math.exp(-3 * dt));
   look.y += (look.ty - look.y) * (1 - Math.exp(-3 * dt));
   const br = reduce ? 0 : Math.sin(t * 1.1) * 0.012;
-  majTir(dt);
-  majJoueurs(dt, jeu.tTir);
+  // ralenti sur le but : 30 % pendant 1,4 s, puis retour progressif
+  let lent = 1;
+  if (jeu.etat === "but") { jeu.tBut += dt; lent = jeu.tBut < 1.4 ? 0.3 : Math.min(1, 0.3 + (jeu.tBut - 1.4) * 0.6); }
+  const dtJeu = dt * lent;
+  majTir(dtJeu);
+  majFilet(dtJeu);
+  majJoueurs(dtJeu, jeu.tTir);
   // cible du regard : la cage, tirée à 35 % vers le ballon pendant le tir ; léger avancement
-  const enVol = jeu.etat === "vol";
+  const enVol = jeu.etat === "vol" || jeu.etat === "but" || jeu.etat === "rate";
   const cible = enVol ? suiviPos.copy(lookBase).lerp(ballMesh.position, 0.35) : suiviPos.copy(lookBase);
   const kf = 1 - Math.exp(-(enVol ? 4 : 2) * dt);
   suivi.lerp(cible, kf);
@@ -900,10 +992,15 @@ function frame(now) {
   const life = anim.life, col = anim.flashes.geometry.attributes.color;
   for (let i = 0; i < life.length; i++) {
     if (life[i] > 0) life[i] = Math.max(0, life[i] - dt * 7);
-    else if (!reduce && rnd() < dt * 0.35) life[i] = 1;
+    else if (!reduce && rnd() < dt * 0.35 * (1 + 40 * anim.liesse)) life[i] = 1;
     col.array[i * 3] = col.array[i * 3 + 1] = life[i]; col.array[i * 3 + 2] = life[i] * 0.95;
   }
   col.needsUpdate = true;
+  // la foule explose : les rangées sautent (décalage vertical de la texture), puis se calment
+  if (anim.liesse > 0) {
+    anim.liesse = Math.max(0, anim.liesse - dt * 0.12);
+    anim.tiers.forEach((tr, i) => { tr.map.offset.y = reduce ? 0 : Math.abs(Math.sin(t * 9 + i * 1.7)) * (0.35 / tr.rows) * Math.min(1, anim.liesse * 2); });
+  }
 
   composer.render(dt);
   dessinerTrace(dt);
@@ -919,9 +1016,14 @@ function frame(now) {
     if (!fpsEl.hidden) fpsEl.textContent = `${Math.round(frames / acc)} i/s · ×${pixelRatio}${LOW ? " · tactile" : ""}`;
     frames = 0; acc = 0;
   }
-  if (loading && !loading.classList.contains("is-done")) loading.classList.add("is-done");
+  window.__cfPret = true;
+  // bouton « Jouer » dès que le stade et les joueurs sont prêts
+  if (ui.jouer.disabled && (joueurs.pret || joueurs.echec)) {
+    ui.jouer.disabled = false;
+    loading.classList.add("is-done");
+  }
 }
 requestAnimationFrame(frame);
 // tests automatisés uniquement (404.html?debug)
-if (params.has("debug")) window.__cf = { jeu, mur, ecranBallon, joueurs, gardien: () => gardien, tirer,
+if (params.has("debug")) window.__cf = { jeu, mur, ecranBallon, joueurs, gardien: () => gardien, tirer, son, filet, anim,
   vue: (p, c) => { camBase.set(...p); lookBase.set(...c); suivi.copy(lookBase); } };
