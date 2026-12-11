@@ -41,8 +41,8 @@
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, touch ? 1.25 : 1.75));
   renderer.setClearColor(C.navyDeep);
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(C.navyDeep, 38, 120);
-  const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 260);
+  scene.fog = new THREE.Fog(C.navyDeep, 70, 260);
+  const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 420);
   camera.rotation.order = "YXZ";
   scene.add(new THREE.HemisphereLight(0xffffff, C.navy, 0.95));
   const sun = new THREE.DirectionalLight(0xffffff, 0.55);
@@ -51,7 +51,7 @@
 
   /* ---------- terrain : texture peinte (bandes + lignes de craie) ---------- */
   function makePitch() {
-    const X0 = -40, X1 = 40, Z0 = -60, Z1 = FIELD.backZ;
+    const X0 = -40, X1 = 40, Z0 = -60, Z1 = 60;
     const W = touch ? 1024 : 2048, H = Math.round((W * (Z1 - Z0)) / (X1 - X0));
     const k = W / (X1 - X0);
     const cv = document.createElement("canvas");
@@ -61,7 +61,7 @@
     g.fillStyle = "#081830";
     g.fillRect(0, 0, W, H);
     // bandes de tonte (5,25 m) dans le terrain
-    for (let z = FIELD.goalZ, i = 0; z < Z1; z += 5.25, i++) {
+    for (let z = FIELD.goalZ, i = 0; z < -FIELD.goalZ - 0.01; z += 5.25, i++) {
       g.fillStyle = i % 2 ? "#0B1F3A" : "#0E2546";
       g.fillRect(px(-FIELD.halfW), pz(z), (FIELD.halfW * 2) * k, 5.25 * k + 1);
     }
@@ -84,7 +84,7 @@
     const arc = (x, z, r, a0, a1) => chalk(() => g.arc(px(x), pz(z), r * k, a0, a1));
     const dot = (x, z, r) => { g.fillStyle = "rgba(246,245,240,0.8)"; g.beginPath(); g.arc(px(x), pz(z), r * k, 0, Math.PI * 2); g.fill(); };
     const L = FIELD.halfW, G = FIELD.goalZ;
-    line(-L, G, -L, Z1); line(L, G, L, Z1); line(-L, G, L, G);   // touches + ligne de but
+    line(-L, G, -L, -G); line(L, G, L, -G); line(-L, G, L, G); line(-L, -G, L, -G); // touches + lignes de but
     line(-L, 0, L, 0);                                            // ligne médiane
     arc(0, 0, 9.15, 0, Math.PI * 2); dot(0, 0, 0.25);             // rond central
     rect(-20.16, G, 20.16, G + 16.5);                             // surface de réparation
@@ -93,6 +93,10 @@
     const a = Math.acos(5.5 / 9.15);
     arc(0, G + 11, 9.15, Math.PI / 2 - a, Math.PI / 2 + a);       // arc de la surface
     arc(-L, G, 1, 0, Math.PI / 2); arc(L, G, 1, Math.PI / 2, Math.PI); // corners
+    // moitié opposée (en miroir)
+    rect(-20.16, -G - 16.5, 20.16, -G); rect(-9.16, -G - 5.5, 9.16, -G); dot(0, -G - 11, 0.2);
+    arc(0, -G - 11, 9.15, -Math.PI / 2 - a, -Math.PI / 2 + a);
+    arc(-L, -G, 1, -Math.PI / 2, 0); arc(L, -G, 1, Math.PI, Math.PI * 1.5);
     // poussière de craie : petites taches effacées
     g.globalCompositeOperation = "destination-out";
     for (let i = 0; i < W * 3; i++) {
@@ -116,27 +120,227 @@
     scene.add(far);
   }
 
-  /* ---------- tribunes : anneau sombre, bande grenat, points de lumière ---------- */
-  function makeStands() {
-    const cv = document.createElement("canvas");
-    cv.width = 1024; cv.height = 128;
-    const g = cv.getContext("2d");
-    const grd = g.createLinearGradient(0, 0, 0, 128);
-    grd.addColorStop(0, "#050d1a"); grd.addColorStop(0.7, "#0b1f3a"); grd.addColorStop(1, "#0b1f3a");
-    g.fillStyle = grd; g.fillRect(0, 0, 1024, 128);
-    for (let i = 0; i < 2200; i++) {
-      g.fillStyle = Math.random() < 0.08 ? "rgba(165,0,68,0.9)" : `rgba(246,245,240,${0.15 + Math.random() * 0.35})`;
-      g.fillRect(Math.random() * 1024, 30 + Math.random() * 80, 1.5, 1.5);
+  /* ---------- stade de nuit : 3 anneaux de tribunes, toit et rampe de projecteurs ----------
+     Tout est procédural et non éclairé (MeshBasicMaterial) : aucun modèle, aucune ombre.
+     Le bol suit une super-ellipse (|x/a|^4 + |z/b|^4 = 1, coins arrondis) autour du terrain ;
+     chaque niveau est une bande (décalage vers l'extérieur d0→d1, hauteur y0→y1) texturée
+     d'une foule peinte sur canvas, avec des flashs d'appareils photo et des panneaux LED. */
+  const STADIUM = { a: 45, b: 64, n: 4, seg: touch ? 120 : 200 };
+  const stadium = { flashes: null, flashLife: null, boards: null };
+
+  function rim(t, d) {
+    // point de la super-ellipse agrandie de d mètres (décalage approché)
+    const c = Math.cos(t), s = Math.sin(t), e = 2 / STADIUM.n;
+    return [(STADIUM.a + d) * Math.sign(c) * Math.pow(Math.abs(c), e),
+            (STADIUM.b + d) * Math.sign(s) * Math.pow(Math.abs(s), e)];
+  }
+
+  function band(d0, y0, d1, y1, mat, uLen) {
+    // bande fermée autour du stade ; u = longueur d'arc / uLen, v = 0 (bas) → 1 (haut)
+    const N = STADIUM.seg, pos = [], uv = [], idx = [];
+    let arc = 0, prev = rim(0, d0);
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * Math.PI * 2, p0 = rim(t, d0), p1 = rim(t, d1);
+      arc += Math.hypot(p0[0] - prev[0], p0[1] - prev[1]); prev = p0;
+      pos.push(p0[0], y0, p0[1], p1[0], y1, p1[1]);
+      uv.push(arc / uLen, 0, arc / uLen, 1);
+      if (i < N) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
     }
-    g.fillStyle = "#A50044"; g.fillRect(0, 112, 1024, 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    const m = new THREE.Mesh(geo, mat);
+    scene.add(m);
+    return m;
+  }
+
+  function crowdTexture(rows, seed) {
+    // une travée de 20 m : rangées de sièges marine, supporters (maillots bleu / grenat / blanc)
+    const W = touch ? 512 : 1024, H = rows * (touch ? 10 : 18);
+    const cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    const g = cv.getContext("2d");
+    let r = seed;
+    const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+    g.fillStyle = "#06101f"; g.fillRect(0, 0, W, H);
+    const rh = H / rows, pw = W / 40;                      // 40 places par travée
+    const shirts = ["#004D98", "#004D98", "#A50044", "#A50044", "#F6F5F0", "#0B1F3A", "#EDBB00", "#1a1a1f"];
+    const skins = ["#e8c4a8", "#c99a78", "#a87656", "#6e4a33"];
+    for (let row = 0; row < rows; row++) {
+      const y = H - (row + 1) * rh;                        // rangée 0 en bas (près du terrain)
+      g.fillStyle = row % 2 ? "#0a1a33" : "#0c1f3c";
+      g.fillRect(0, y + rh * 0.55, W, rh * 0.45);          // dossiers des sièges
+      for (let k = 0; k < 40; k++) {
+        if (rnd() < 0.12) continue;                        // place vide
+        const x = k * pw + pw * (0.15 + rnd() * 0.2);
+        g.fillStyle = shirts[Math.floor(rnd() * shirts.length)];
+        g.fillRect(x, y + rh * 0.3, pw * 0.62, rh * 0.5);  // buste
+        g.fillStyle = skins[Math.floor(rnd() * skins.length)];
+        g.fillRect(x + pw * 0.16, y + rh * 0.06, pw * 0.3, rh * 0.26); // tête
+        if (rnd() < 0.06) {                                // bras levés / écharpe
+          g.fillStyle = rnd() < 0.5 ? "#A50044" : "#004D98";
+          g.fillRect(x - pw * 0.1, y - rh * 0.05, pw * 0.85, rh * 0.12);
+        }
+      }
+      g.fillStyle = "rgba(0,0,0,0.35)"; g.fillRect(0, y + rh * 0.92, W, rh * 0.08); // marche
+    }
+    // escaliers d'accès : deux allées par travée
+    g.fillStyle = "#0a1628";
+    g.fillRect(W * 0.245, 0, pw * 0.7, H); g.fillRect(W * 0.745, 0, pw * 0.7, H);
     const tex = new THREE.CanvasTexture(cv);
-    tex.wrapS = THREE.RepeatWrapping; tex.repeat.x = 6;
-    const ring = new THREE.Mesh(
-      new THREE.CylinderGeometry(78, 70, 22, 48, 1, true),
-      new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false })
-    );
-    ring.position.set(0, 8, -22);
-    scene.add(ring);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    return tex;
+  }
+
+  function stripTexture(fill, line, dots) {
+    // façade entre deux anneaux : béton sombre, liseré lumineux, petits spots
+    const cv = document.createElement("canvas");
+    cv.width = 512; cv.height = 32;
+    const g = cv.getContext("2d");
+    g.fillStyle = fill; g.fillRect(0, 0, 512, 32);
+    g.fillStyle = line; g.fillRect(0, 22, 512, 3);
+    if (dots) for (let x = 8; x < 512; x += 32) { g.fillStyle = "rgba(246,245,240,0.85)"; g.fillRect(x, 8, 3, 3); }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = THREE.RepeatWrapping;
+    return tex;
+  }
+
+  function glowTexture() {
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = 64;
+    const g = cv.getContext("2d");
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, "rgba(255,255,255,1)"); grd.addColorStop(0.25, "rgba(255,250,235,0.55)");
+    grd.addColorStop(1, "rgba(255,250,235,0)");
+    g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(cv);
+  }
+
+  function makeBoards() {
+    // panneaux LED autour du terrain (1 m de haut), texte qui défile
+    const cv = document.createElement("canvas");
+    cv.width = 2048; cv.height = 64;
+    const g = cv.getContext("2d");
+    const msgs = [["FAIS COMME MESSI", "#A50044", "#F6F5F0"], ["404 · PAGE INTROUVABLE", "#0B1F3A", "#F6F5F0"],
+                  ["DRIBBLE JUSQU'AU BUT", "#004D98", "#F6F5F0"], ["LIONEL MESSI · 10", "#0B1F3A", "#EDBB00"]];
+    const w = 2048 / msgs.length;
+    msgs.forEach(([t, bg, fg], i) => {
+      g.fillStyle = bg; g.fillRect(i * w, 0, w, 64);
+      g.fillStyle = fg; g.font = "800 34px Archivo, 'Arial Narrow', Arial, sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(t, i * w + w / 2, 34);
+    });
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = THREE.RepeatWrapping;
+    const X = FIELD.halfW + 3.5, Z = -FIELD.goalZ + 4.5;
+    const path = [[-X, -Z], [X, -Z], [X, Z], [-X, Z], [-X, -Z]];
+    const pos = [], uv = [], idx = [];
+    let arc = 0;
+    path.forEach((p, i) => {
+      if (i) arc += Math.hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1]);
+      pos.push(p[0], 0, p[1], p[0], 0.95, p[1]);
+      uv.push(arc / 24, 0, arc / 24, 1);
+      if (i < path.length - 1) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    scene.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })));
+    stadium.boards = tex;
+  }
+
+  function makeStadium() {
+    // ciel : dôme en dégradé (halo des projecteurs au-dessus du toit)
+    const sky = document.createElement("canvas");
+    sky.width = 4; sky.height = 256;
+    const sg = sky.getContext("2d");
+    const grd = sg.createLinearGradient(0, 0, 0, 256);
+    grd.addColorStop(0, "#02060d"); grd.addColorStop(0.55, "#071426"); grd.addColorStop(0.8, "#13284a"); grd.addColorStop(1, "#1c355c");
+    sg.fillStyle = grd; sg.fillRect(0, 0, 4, 256);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sky), side: THREE.BackSide, fog: false }));
+    scene.add(dome);
+
+    // pelouse hors terrain, jusqu'au pied des tribunes
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(2 * STADIUM.a + 10, 2 * STADIUM.b + 10),
+      new THREE.MeshBasicMaterial({ color: 0x071629 }));
+    apron.rotation.x = -Math.PI / 2; apron.position.y = -0.01;
+    scene.add(apron);
+
+    // trois anneaux : bande de foule (pente) + façade verticale
+    const tint = (k) => new THREE.Color(k, k, k);
+    const tiers = [
+      // d0, y0, d1, y1, rangées, teinte
+      [0, 1.2, 16, 10, 20, 0.95],
+      [17, 12.5, 30, 22, 17, 0.8],
+      [31, 24.5, 47, 37, 21, 0.62],
+    ];
+    tiers.forEach(([d0, y0, d1, y1, rows, k], i) => {
+      band(d0, y0, d1, y1, new THREE.MeshBasicMaterial({ map: crowdTexture(rows, 1234 + i * 77), color: tint(k), side: THREE.DoubleSide }), 20);
+    });
+    // mur bas devant le premier anneau, façades entre anneaux
+    const wall = new THREE.MeshBasicMaterial({ map: stripTexture("#0a1528", "#A50044", false), side: THREE.DoubleSide });
+    band(0, 0, 0, 1.2, wall, 16);
+    const facade = new THREE.MeshBasicMaterial({ map: stripTexture("#08111f", "#A50044", true), side: THREE.DoubleSide });
+    band(16, 10, 17, 12.5, facade, 16);
+    band(30, 22, 31, 24.5, facade, 16);
+    // toit : sous-face sombre qui avance au-dessus du dernier anneau
+    band(47, 37, 47, 41, new THREE.MeshBasicMaterial({ color: 0x050b16, side: THREE.DoubleSide }), 20);
+    band(24, 44, 47, 41, new THREE.MeshBasicMaterial({ color: 0x0a1424, side: THREE.DoubleSide }), 20);
+    // rampe de projecteurs au bord du toit : bande blanche + halos
+    band(23.6, 43.2, 24.2, 44.2, new THREE.MeshBasicMaterial({ color: 0xfffbf0, side: THREE.DoubleSide, fog: false }), 20);
+    const glowMat = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xfff6e0, transparent: true,
+      depthWrite: false, blending: THREE.AdditiveBlending, fog: false, opacity: 0.9 });
+    const nGlow = touch ? 28 : 48;
+    for (let i = 0; i < nGlow; i++) {
+      const [x, z] = rim((i / nGlow) * Math.PI * 2, 23.9);
+      const sp = new THREE.Sprite(glowMat);
+      sp.position.set(x, 43.4, z);
+      sp.scale.setScalar(9 + Math.random() * 3);
+      scene.add(sp);
+    }
+
+    // flashs d'appareils photo dans la foule
+    const nF = touch ? 160 : 360, fp = new Float32Array(nF * 3), fc = new Float32Array(nF * 3);
+    for (let i = 0; i < nF; i++) {
+      const tier = tiers[Math.floor(Math.random() * 3)], f = Math.random();
+      const [x, z] = rim(Math.random() * Math.PI * 2, tier[0] + (tier[2] - tier[0]) * f);
+      fp.set([x, tier[1] + (tier[3] - tier[1]) * f + 0.3, z], i * 3);
+    }
+    const fg = new THREE.BufferGeometry();
+    fg.setAttribute("position", new THREE.BufferAttribute(fp, 3));
+    fg.setAttribute("color", new THREE.BufferAttribute(fc, 3));
+    stadium.flashes = new THREE.Points(fg, new THREE.PointsMaterial({
+      size: 1.1, map: glowTexture(), vertexColors: true, transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, fog: false }));
+    stadium.flashLife = new Float32Array(nF);
+    scene.add(stadium.flashes);
+
+    makeBoards();
+    // cage d'en face (montants seuls, au loin)
+    const m = new THREE.MeshBasicMaterial({ color: C.offwhite });
+    const post = new THREE.CylinderGeometry(0.06, 0.06, FIELD.goalH, 8);
+    [-FIELD.goalHalfW, FIELD.goalHalfW].forEach((x) => {
+      const p = new THREE.Mesh(post, m); p.position.set(x, FIELD.goalH / 2, -FIELD.goalZ); scene.add(p);
+    });
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, FIELD.goalHalfW * 2, 8), m);
+    bar.rotation.z = Math.PI / 2; bar.position.set(0, FIELD.goalH, -FIELD.goalZ); scene.add(bar);
+  }
+
+  function updateStadium(dt) {
+    if (stadium.boards) stadium.boards.offset.x = (stadium.boards.offset.x + dt * 0.05) % 1;
+    const life = stadium.flashLife, col = stadium.flashes.geometry.attributes.color;
+    const rate = (S.mode === "goal" ? 40 : 2.5) * dt;    // pluie de flashs sur le but
+    for (let i = 0; i < life.length; i++) {
+      if (life[i] > 0) life[i] = Math.max(0, life[i] - dt * 7);
+      else if (!reduce && Math.random() < rate / life.length * 60) life[i] = 1;
+      const v = life[i];
+      col.array[i * 3] = v; col.array[i * 3 + 1] = v; col.array[i * 3 + 2] = v * 0.95;
+    }
+    col.needsUpdate = true;
   }
 
   /* ---------- cage + filet déformable ---------- */
@@ -243,7 +447,7 @@
   }
 
   makePitch();
-  makeStands();
+  makeStadium();
   makeGoal();
   const ball = makeBall();
 
@@ -755,6 +959,7 @@
       S.pitch = -0.12 + Math.sin(now / 3300) * 0.03;
     }
 
+    updateStadium(rawDt);
     renderer.render(scene, camera);
   }
   reset();
