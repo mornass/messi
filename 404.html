@@ -27,6 +27,8 @@
 <body>
   <!-- rendu Three.js -->
   <canvas class="cf-canvas" data-cf-canvas aria-hidden="true"></canvas>
+  <!-- trace blanche du geste -->
+  <canvas class="cf-trace" data-cf-trace aria-hidden="true"></canvas>
   <div class="cf-vignette" aria-hidden="true"></div>
 
   <header class="cf-top">
@@ -34,14 +36,15 @@
     <a class="cf-skip" href="/">Accueil <span aria-hidden="true">→</span></a>
   </header>
 
-  <!-- texte d'accueil (le jeu arrivera à l'étape suivante) -->
+  <!-- texte d'accueil -->
   <section class="cf-intro" aria-labelledby="cf-title">
     <p class="cf-kicker">Camp Nou · 01.05.2019 · Barça – Liverpool</p>
     <h1 class="cf-title" id="cf-title"><span>404</span> Coup franc à 29&nbsp;m.</h1>
-    <p class="cf-lead">Cette page n'existe pas. Mais le ballon est posé&nbsp;: le tir arrive bientôt.</p>
+    <p class="cf-lead">Cette page n'existe pas. Glisse depuis le ballon vers le but&nbsp;: la vitesse du geste donne la puissance, sa courbe donne l'effet.</p>
     <a class="cf-home" href="/">Retour à l'accueil</a>
   </section>
 
+  <p class="cf-msg" data-cf-msg aria-live="polite"></p>
   <p class="cf-loading" data-cf-loading>Chargement du stade…</p>
   <p class="cf-fps" data-cf-fps hidden></p>
 

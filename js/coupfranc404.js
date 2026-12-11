@@ -1,6 +1,9 @@
 /* =========================================================
    404 — coup franc au Camp Nou (01.05.2019, contre Liverpool)
-   Étape 1 : le décor seul (pas encore de jeu).
+   Étape 1 : le décor. Étape 2 : le tir au geste (souris ou doigt), la
+   physique (js/coupfranc/physique.js), le mur de 4 joueurs et le gardien
+   (mur.js, gardien.js), sur des personnages 3D animés (Xbot de Three.js,
+   tenues peintes par zones ; voir docs/personnages-mixamo.md).
 
    Three.js 0.170 en modules (jsDelivr, importmap dans 404.html).
    Repère : x = largeur (±34 m), z = longueur ; ligne de but en z = 0,
@@ -23,6 +26,12 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
+import { lireGeste, lancer } from "/js/coupfranc/geste.js";
+import { nouveauTir, avancerTir } from "/js/coupfranc/tir.js";
+import { creerMur, hauteurSaut, MUR } from "/js/coupfranc/mur.js";
+import { creerGardien, pose as poseGardien } from "/js/coupfranc/gardien.js";
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -345,6 +354,7 @@ function makeBall() {
   ball.rotation.set(0.4, 1.2, 0.2);
   ball.castShadow = true; ball.receiveShadow = true;
   scene.add(ball);
+  return ball;
 }
 
 /* ---------- stade : trois anneaux (super-ellipse autour du terrain) ---------- */
@@ -512,7 +522,7 @@ makeLines();
 makeGoal(0, -1);
 makeGoal(PITCH.len, 1);
 makeCornerFlags();
-makeBall();
+const ballMesh = makeBall();
 makeStadium();
 makeBoards();
 
@@ -545,6 +555,320 @@ addEventListener("pointermove", (e) => {
   look.ty = (e.clientY / innerHeight - 0.5) * 2;
 }, { passive: true });
 
+
+/* =========================================================
+   Joueurs : mur de 4 (rouge, sans logo) et gardien (jaune)
+   Personnage : Xbot.glb (Three.js, rig Mixamo) ; les tenues sont peintes en
+   couleurs de sommets selon la zone du corps, lue sur la pose de liaison
+   (T-pose) : tête, bras, maillot, short, chaussettes, chaussures.
+   Animations : « idle » (respiration) ; le saut du mur et le plongeon du
+   gardien sont procéduraux (le mannequin n'a pas ces clips). Avec des
+   personnages Mixamo, les clips nommés dans CLIPS sont utilisés s'ils
+   existent (voir docs/personnages-mixamo.md).
+   ========================================================= */
+// Personnages : un fichier par rôle. peindre = true : tenue peinte par zones (mannequin uni) ;
+// false : on garde les textures du fichier (personnage Mixamo déjà habillé).
+const PERSONNAGES = {
+  mur: { fichier: "/assets/3d/joueurs/xbot.glb", peindre: true, taille: 1.8 },
+  gardien: { fichier: "/assets/3d/joueurs/xbot.glb", peindre: true, taille: 1.9 },
+};
+// Clips reconnus (nom exact dans le .glb) ; s'ils manquent, mouvement procédural.
+const CLIPS = {
+  attente: ["idle", "Idle", "Breathing Idle", "Goalkeeper Idle"],
+  saut: ["Jump", "saut", "Jumping"],
+  plongeonGauche: ["Dive_Left", "plongeon_gauche", "Goalkeeper Diving Save Left"],
+  plongeonDroite: ["Dive_Right", "plongeon_droite", "Goalkeeper Diving Save Right"],
+};
+const trouverClip = (gltf, noms) => gltf.animations.find((a) => noms.includes(a.name));
+const TENUES = {
+  rouge: { maillot: 0xc8102e, short: 0xb00c26, chaussettes: 0xc8102e, chaussures: 0x141414, gants: null, manchesLongues: false },
+  gardien: { maillot: 0xf2d21b, short: 0x1b1b1d, chaussettes: 0xf2d21b, chaussures: 0x141414, gants: 0xeeeeea, manchesLongues: true },
+};
+const PEAUX = [0xe0b59a, 0xc58f6d, 0x9d6b4b, 0x6b4630, 0xd9a888];
+const CHEVEUX = [0x2a1c14, 0x111111, 0x4a3020, 0x1d1a17];
+
+const mur = creerMur({ x: BALL.x, y: BALL.r, z: BALL.z });
+const MUR_DELAI = MUR.delai, MUR_DUREE = MUR.duree;
+let gardien = creerGardien();
+const joueurs = { mur: [], gardien: null, pret: false };
+
+function peindre(geo, tenue, peau, cheveux) {
+  // couleur par sommet selon la zone (pose de liaison en T, hauteur normalisée h, |x| relatif)
+  const pos = geo.attributes.position, n = pos.count;
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox, H = bb.max.y - bb.min.y, X = Math.max(bb.max.x, -bb.min.x);
+  const col = new Float32Array(n * 3), c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const h = (pos.getY(i) - bb.min.y) / H, ax = Math.abs(pos.getX(i)) / X;
+    let k;
+    const bras = ax > 0.21 && h > 0.7;
+    if (bras) {
+      if (ax > 0.8) k = tenue.gants ?? peau;                                // mains
+      else if (ax < (tenue.manchesLongues ? 0.8 : 0.4)) k = tenue.maillot;   // manches
+      else k = peau;                                                          // avant-bras
+    } else if (h > 0.955) k = cheveux;
+    else if (h > 0.83) k = peau;                                              // cou, visage
+    else if (h > 0.52) k = h > 0.815 ? 0xf4f2ec : tenue.maillot;             // maillot (+ liseré de col)
+    else if (h > 0.4) k = tenue.short;
+    else if (h > 0.29) k = peau;                                              // genoux
+    else if (h > 0.065) k = h > 0.27 ? 0xf4f2ec : tenue.chaussettes;         // chaussettes (+ revers)
+    else k = tenue.chaussures;
+    c.setHex(k);
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+}
+
+function preparerJoueur(gltf, tenue, i, taille, peint = true) {
+  const modele = SkeletonUtils.clone(gltf.scene);
+  const peau = PEAUX[i % PEAUX.length], cheveux = CHEVEUX[i % CHEVEUX.length];
+  modele.traverse((o) => {
+    if (!o.isSkinnedMesh) return;
+    if (peint) {
+      o.geometry = o.geometry.clone();
+      peindre(o.geometry, tenue, peau, cheveux);
+      o.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 });
+    }
+    o.castShadow = true; o.receiveShadow = true;
+    o.frustumCulled = false;
+  });
+  // mise à l'échelle sur la taille voulue, mesurée sur les os en pose de repos
+  // (la boîte englobante d'un maillage skinné n'est pas fiable avant la première image)
+  modele.updateMatrixWorld(true);
+  const yOs = (nom, defaut) => { const o = modele.getObjectByName(nom); return o ? new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).y : defaut; };
+  const tete = yOs("mixamorig:HeadTop_End", 1.8), hanchesY = yOs("mixamorig:Hips", 1.0);
+  const k = taille / tete;
+  modele.scale.setScalar(k);
+  // pivot aux hanches (pour le plongeon) : le modèle est accroché sous le pivot
+  const hy = hanchesY * k;
+  const pivot = new THREE.Group(), cap = new THREE.Group();
+  cap.add(modele);
+  modele.position.y = -hy;
+  pivot.add(cap);
+  const mixer = new THREE.AnimationMixer(modele);
+  const clip = trouverClip(gltf, CLIPS.attente);
+  let attente = null;
+  if (clip) {
+    attente = mixer.clipAction(clip);
+    attente.time = (i * 0.83) % clip.duration;             // respirations décalées
+    attente.timeScale = 0.85 + (i % 3) * 0.08;
+    attente.play();
+  }
+  // clips d'action (fichiers Mixamo) : joués une fois, au bon moment
+  const unique = (noms) => {
+    const c = trouverClip(gltf, noms);
+    if (!c) return null;
+    const a = mixer.clipAction(c);
+    a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true;
+    return a;
+  };
+  const actions = { attente, saut: unique(CLIPS.saut), plongeonG: unique(CLIPS.plongeonGauche), plongeonD: unique(CLIPS.plongeonDroite) };
+  const os = {
+    G: modele.getObjectByName("mixamorig:LeftArm"), D: modele.getObjectByName("mixamorig:RightArm"),
+    avG: modele.getObjectByName("mixamorig:LeftForeArm"), avD: modele.getObjectByName("mixamorig:RightForeArm"),
+  };
+  return { pivot, cap, modele, mixer, hy, os, actions, joue: null };
+}
+
+/** Lance un clip d'action en fondu depuis l'attente ; durée cible facultative (s). */
+function jouer(p, action, duree) {
+  if (!action || p.joue === action) return;
+  action.reset();
+  if (duree) action.timeScale = action.getClip().duration / duree;
+  action.play();
+  if (p.actions.attente) p.actions.attente.crossFadeTo(action, 0.12, false);
+  p.joue = action;
+}
+function revenirAttente(p) {
+  if (!p.joue) return;
+  const a = p.actions.attente;
+  if (a) { a.reset().play(); p.joue.crossFadeTo(a, 0.25, false); }
+  else p.joue.stop();
+  p.joue = null;
+}
+
+const chargeur = new GLTFLoader(), cache = new Map();
+const charger = (url) => {
+  if (!cache.has(url)) cache.set(url, new Promise((ok, ko) => chargeur.load(url, ok, undefined, ko)));
+  return cache.get(url);
+};
+Promise.all([charger(PERSONNAGES.mur.fichier), charger(PERSONNAGES.gardien.fichier)]).then(([gMur, gGardien]) => {
+  mur.joueurs.forEach((j, i) => {
+    const p = preparerJoueur(gMur, TENUES.rouge, i, PERSONNAGES.mur.taille + (i % 2) * 0.06, PERSONNAGES.mur.peindre);
+    p.pivot.position.set(j.x, p.hy, j.z);
+    p.cap.rotation.y = j.cap;
+    scene.add(p.pivot);
+    joueurs.mur.push(p);
+  });
+  const g = preparerJoueur(gGardien, TENUES.gardien, 4, PERSONNAGES.gardien.taille, PERSONNAGES.gardien.peindre);
+  g.cap.rotation.y = Math.atan2(BALL.x - gardien.x, BALL.z - gardien.z);
+  scene.add(g.pivot);
+  joueurs.gardien = g;
+  joueurs.pret = true;
+}).catch((err) => console.warn("Personnages non chargés :", err));
+
+const qBras = new THREE.Quaternion(), axeZ = new THREE.Vector3(0, 0, 1);
+function majJoueurs(dt, tTir) {
+  if (!joueurs.pret) return;
+  // mur : respiration, puis saut à la frappe (clip « saut » s'il existe, sinon saut procédural, bras levés)
+  const h = tTir == null ? 0 : hauteurSaut(mur, tTir);
+  for (const p of joueurs.mur) {
+    if (tTir == null) revenirAttente(p);
+    else if (p.actions.saut && tTir >= mur.tFrappe + MUR_DELAI) jouer(p, p.actions.saut, MUR_DUREE + 0.25);
+    p.mixer.update(dt);
+    if (p.actions.saut) continue;                            // le clip porte déjà le saut
+    p.pivot.position.y = p.hy + h;
+    if (h > 0) {
+      const k = Math.min(1, h / 0.15);
+      if (p.os.G) p.os.G.quaternion.slerp(qBras.setFromAxisAngle(axeZ, 1.2), k);
+      if (p.os.D) p.os.D.quaternion.slerp(qBras.setFromAxisAngle(axeZ, -1.2), k);
+    }
+  }
+  // gardien : attente animée, puis plongeon ; le pivot (hanches) suit toujours la pose calculée
+  const g = joueurs.gardien;
+  const P = poseGardien(gardien, tTir ?? 0);
+  const clipPlongeon = P.dir.x < 0 ? g.actions.plongeonG : g.actions.plongeonD;
+  if (tTir == null) revenirAttente(g);
+  else if (clipPlongeon && gardien.phase === "plonge" && tTir >= gardien.tPlonge) jouer(g, clipPlongeon, gardien.cfg.dureePlongeon + 0.5);
+  g.mixer.update(dt);
+  g.pivot.position.set(P.H.x, P.H.y - gardien.cfg.hanches + g.hy, gardien.z);
+  if (clipPlongeon) { g.pivot.rotation.z = 0; return; }      // le clip porte le roulis et les bras
+  g.pivot.rotation.z = -P.roulis;
+  if (P.k > 0) {
+    if (g.os.G) g.os.G.quaternion.slerp(qBras.setFromAxisAngle(axeZ, Math.PI / 2), P.k);
+    if (g.os.D) g.os.D.quaternion.slerp(qBras.setFromAxisAngle(axeZ, -Math.PI / 2), P.k);
+    if (g.os.avG) g.os.avG.quaternion.slerp(qBras.identity(), P.k);
+    if (g.os.avD) g.os.avD.quaternion.slerp(qBras.identity(), P.k);
+  }
+}
+
+/* =========================================================
+   Tir au geste : on glisse depuis le ballon vers le but (souris ou doigt).
+   Lecture du geste : js/coupfranc/geste.js ; un seul tir à la fois.
+   ========================================================= */
+const traceCv = $("[data-cf-trace]"), traceCtx = traceCv.getContext("2d");
+const msgEl = $("[data-cf-msg]");
+const MESSAGES = {
+  but: "But !", arret: "Arrêt du gardien", mur: "Dans le mur", poteau: "Poteau !", barre: "Sur la barre !",
+  cote: "À côté", dessus: "Au-dessus", court: "Trop court",
+};
+const jeu = { etat: "pret", geste: null, trace: [], traceAlpha: 0, tir: null, tTir: null, finA: 0 };
+const vBall = new THREE.Vector3();
+
+function ecranBallon() {
+  vBall.set(BALL.x, BALL.r, BALL.z).project(camera);
+  const x = (vBall.x * 0.5 + 0.5) * innerWidth, y = (-vBall.y * 0.5 + 0.5) * innerHeight;
+  // rayon apparent du ballon (pour la zone de départ du geste)
+  const d = camera.position.distanceTo(new THREE.Vector3(BALL.x, BALL.r, BALL.z));
+  const r = (BALL.r / d) / Math.tan((camera.fov * Math.PI) / 360) * (innerHeight / 2);
+  return { x, y, r };
+}
+
+function message(txt, ms = 1600) {
+  msgEl.textContent = txt;
+  msgEl.classList.add("is-on");
+  clearTimeout(message.t);
+  message.t = setTimeout(() => msgEl.classList.remove("is-on"), ms);
+}
+
+function versLeBut(e) {
+  if (e.target.closest("a, button")) return;
+  if (jeu.etat !== "pret") return;
+  jeu.geste = [{ x: e.clientX, y: e.clientY, t: e.timeStamp }];
+  jeu.trace = [{ x: e.clientX, y: e.clientY }];
+  jeu.traceAlpha = 1;
+  canvas.setPointerCapture?.(e.pointerId);
+}
+addEventListener("pointerdown", versLeBut);
+addEventListener("pointermove", (e) => {
+  if (!jeu.geste) return;
+  for (const ev of e.getCoalescedEvents ? e.getCoalescedEvents() : [e]) {
+    jeu.geste.push({ x: ev.clientX, y: ev.clientY, t: ev.timeStamp || performance.now() });
+    jeu.trace.push({ x: ev.clientX, y: ev.clientY });
+  }
+}, { passive: true });
+addEventListener("pointerup", finGeste);
+addEventListener("pointercancel", () => { jeu.geste = null; });
+
+function finGeste() {
+  if (!jeu.geste) return;
+  const pts = jeu.geste;
+  jeu.geste = null;
+  const b = ecranBallon();
+  const g = lireGeste(pts, { balle: b, rayonDepart: Math.max(70, b.r * 4), hauteur: innerHeight });
+  if (!g.ok) {
+    if (g.raison === "depart") message("Pars du ballon", 1100);
+    else if (g.raison === "bas") message("Glisse vers le but", 1100);
+    return;
+  }
+  jeu.dernierGeste = { ...g, points: pts.length, duree: pts[pts.length - 1].t - pts[0].t };
+  tirer(g);
+}
+
+function tirer(g) {
+  const L = lancer(g, { x: BALL.x, y: BALL.r, z: BALL.z });
+  gardien = creerGardien();
+  if (joueurs.gardien) joueurs.gardien.cap.rotation.y = Math.atan2(BALL.x - gardien.x, BALL.z - gardien.z);
+  jeu.tir = nouveauTir({ x: BALL.x, y: BALL.r, z: BALL.z }, L.v, L.w, mur, gardien);
+  jeu.tTir = 0;
+  jeu.etat = "vol";
+  document.body.classList.add("is-tir");
+}
+
+function majTir(dt) {
+  if (jeu.etat !== "vol") return;
+  const T = jeu.tir;
+  avancerTir(T, dt);
+  jeu.tTir = T.e.t;
+  ballMesh.position.set(T.e.p.x, T.e.p.y, T.e.p.z);
+  // rotation : effet (spin vertical) + roulement apparent
+  const sp = Math.hypot(T.e.v.x, T.e.v.z);
+  ballMesh.rotation.y += T.e.w.y * dt;
+  ballMesh.rotation.x -= (sp / BALL.r) * dt * 0.15;
+  // annonce dès que l'issue change (mur, gardien, poteau…), « But ! » prioritaire
+  if (T.e.issue && T.e.issue !== jeu.annonce) {
+    jeu.annonce = T.e.issue;
+    message(MESSAGES[T.e.issue] || "", T.e.issue === "but" ? 2600 : 1900);
+  }
+  if (T.fini && !jeu.finA) jeu.finA = performance.now();
+  if (jeu.finA && performance.now() - jeu.finA > (T.e.issue === "but" ? 2600 : 1800)) reinitialiser();
+}
+
+function reinitialiser() {
+  jeu.etat = "pret"; jeu.tir = null; jeu.tTir = null; jeu.finA = 0; jeu.annonce = null;
+  mur.tFrappe = null;
+  gardien = creerGardien();
+  ballMesh.position.set(BALL.x, BALL.r, BALL.z);
+  document.body.classList.remove("is-tir");
+}
+
+function dessinerTrace(dt) {
+  const w = traceCv.width, h = traceCv.height, dpr = traceCv.width / innerWidth;
+  traceCtx.clearRect(0, 0, w, h);
+  if (!jeu.geste && jeu.traceAlpha > 0) jeu.traceAlpha = Math.max(0, jeu.traceAlpha - dt * 2.5);
+  if (jeu.trace.length < 2 || jeu.traceAlpha <= 0) return;
+  traceCtx.save();
+  traceCtx.scale(dpr, dpr);
+  traceCtx.lineCap = "round"; traceCtx.lineJoin = "round";
+  const n = jeu.trace.length;
+  for (let i = 1; i < n; i++) {
+    const a = jeu.trace[i - 1], b = jeu.trace[i], u = i / n;
+    traceCtx.strokeStyle = `rgba(246,245,240,${(0.15 + 0.75 * u) * jeu.traceAlpha})`;
+    traceCtx.lineWidth = 1.5 + 4 * u;
+    traceCtx.beginPath(); traceCtx.moveTo(a.x, a.y); traceCtx.lineTo(b.x, b.y); traceCtx.stroke();
+  }
+  traceCtx.restore();
+}
+function tailleTrace() {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  traceCv.width = Math.round(innerWidth * dpr); traceCv.height = Math.round(innerHeight * dpr);
+}
+addEventListener("resize", tailleTrace);
+tailleTrace();
+
+/* ---------- caméra : suit légèrement le ballon pendant le tir ---------- */
+const suivi = new THREE.Vector3().copy(lookBase), suiviPos = new THREE.Vector3();
+
 const fpsEl = $("[data-cf-fps]");
 if (params.has("fps")) fpsEl.hidden = false;
 const loading = $("[data-cf-loading]");
@@ -560,8 +884,16 @@ function frame(now) {
   look.x += (look.tx - look.x) * (1 - Math.exp(-3 * dt));
   look.y += (look.ty - look.y) * (1 - Math.exp(-3 * dt));
   const br = reduce ? 0 : Math.sin(t * 1.1) * 0.012;
-  camera.position.set(camBase.x, camBase.y + br, camBase.z);
-  camera.lookAt(lookBase.x + look.x * 1.1, lookBase.y - look.y * 0.5 + br * 0.5, lookBase.z);
+  majTir(dt);
+  majJoueurs(dt, jeu.tTir);
+  // cible du regard : la cage, tirée à 35 % vers le ballon pendant le tir ; léger avancement
+  const enVol = jeu.etat === "vol";
+  const cible = enVol ? suiviPos.copy(lookBase).lerp(ballMesh.position, 0.35) : suiviPos.copy(lookBase);
+  const kf = 1 - Math.exp(-(enVol ? 4 : 2) * dt);
+  suivi.lerp(cible, kf);
+  const avance = enVol ? Math.min(1, (jeu.tTir || 0) / 0.8) * 0.6 : 0;
+  camera.position.set(camBase.x - dir.x * avance, camBase.y + br, camBase.z - dir.y * avance);
+  camera.lookAt(suivi.x + look.x * 1.1, suivi.y - look.y * 0.5 + br * 0.5, suivi.z);
 
   // panneaux qui défilent, flashs
   if (anim.boards && !reduce) anim.boards.offset.x = (anim.boards.offset.x + dt * 0.04) % 1;
@@ -574,6 +906,7 @@ function frame(now) {
   col.needsUpdate = true;
 
   composer.render(dt);
+  dessinerTrace(dt);
 
   // mesure : si les 90 premières images sont lentes, on baisse la résolution
   if (!tuned && probeN < 90) { probe += dt; probeN++; }
@@ -589,3 +922,6 @@ function frame(now) {
   if (loading && !loading.classList.contains("is-done")) loading.classList.add("is-done");
 }
 requestAnimationFrame(frame);
+// tests automatisés uniquement (404.html?debug)
+if (params.has("debug")) window.__cf = { jeu, mur, ecranBallon, joueurs, gardien: () => gardien, tirer,
+  vue: (p, c) => { camBase.set(...p); lookBase.set(...c); suivi.copy(lookBase); } };

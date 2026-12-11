@@ -26,13 +26,43 @@ html, body {
 }
 :where(a, button):focus-visible { outline: 2px solid var(--grenat); outline-offset: 3px; }
 
-.cf-canvas {
+body { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+.cf-canvas, .cf-trace {
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
   display: block;
 }
+
+.cf-trace { pointer-events: none; z-index: 5; }
+
+/* annonce du résultat (But !, Arrêt du gardien…) */
+.cf-msg {
+  position: fixed;
+  top: 30%;
+  left: 50%;
+  margin: 0;
+  transform: translate(-50%, -50%) scale(0.92);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 12;
+  font-weight: 900;
+  font-style: italic;
+  font-stretch: 112%;
+  font-size: clamp(2.2rem, 7vw, 5.5rem);
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 4px 30px rgba(7, 20, 38, 0.6);
+  transition: opacity 0.25s ease, transform 0.35s cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+.cf-msg.is-on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+/* pendant le tir, le texte d'accueil s'efface */
+.cf-intro { transition: opacity 0.4s ease; }
+.is-tir .cf-intro { opacity: 0.25; }
 
 /* assombrit les bords : regard porté vers la cage, texte lisible */
 .cf-vignette {
