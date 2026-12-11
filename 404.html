@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow" />
   <meta name="theme-color" content="#0B1F3A" />
-  <title>404 · Tu t'es perdu</title>
-  <meta name="description" content="Page introuvable : un coup franc au Camp Nou, comme Messi contre Liverpool le 1er mai 2019. Marque pour revenir à l'accueil." />
+  <title>404 · Comparaison impossible</title>
+  <meta name="description" content="Page introuvable. Comparer Messi et Ronaldo ? Erreur 404 : comparaison impossible." />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,400..900;1,62..125,400..900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/coupfranc404.css" />
+  <link rel="stylesheet" href="/css/comparaison404.css" />
 
   <!-- Three.js 0.170 en modules ES, uniquement sur cette page -->
   <script type="importmap">
@@ -23,58 +23,68 @@
       }
     }
   </script>
-  <!-- secours : si la 3D ne peut pas tourner (pas de WebGL, module non chargé), simple lien vers l'accueil -->
+  <!-- si la 3D ne peut pas tourner (pas de WebGL, Three.js non chargé) : la question directement -->
   <script>
-    window.__cfSecours = function () {
-      if (window.__cfPret) return;
-      document.documentElement.classList.add("cf-sans-3d");
+    window.__cmpSecours = function () {
+      if (window.__cmpPret) return;
+      window.__cmpSans3D = true;
+      document.documentElement.classList.add("cmp-sans-3d");
+      window.dispatchEvent(new Event("cmp:sans-3d"));
     };
-    setTimeout(function () { if (!window.__cfPret) window.__cfSecours(); }, 25000);
+    setTimeout(function () { if (!window.__cmpPret) window.__cmpSecours(); }, 20000);
   </script>
 </head>
 <body>
-  <!-- rendu Three.js -->
-  <canvas class="cf-canvas" data-cf-canvas aria-hidden="true"></canvas>
-  <!-- trace blanche du geste -->
-  <canvas class="cf-trace" data-cf-trace aria-hidden="true"></canvas>
-  <div class="cf-vignette" aria-hidden="true"></div>
+  <!-- salle de musée (Three.js) -->
+  <canvas class="cmp-canvas" data-cmp-canvas aria-hidden="true"></canvas>
+  <div class="cmp-vignette" aria-hidden="true"></div>
 
-  <header class="cf-top">
-    <span class="cf-brand">404</span>
-    <button class="cf-son" type="button" data-cf-son aria-pressed="true">Son</button>
+  <header class="cmp-top">
+    <span class="cmp-brand">404</span>
+    <div class="cmp-actions">
+      <button class="cmp-pill" type="button" data-cmp-passer hidden>Passer <span aria-hidden="true">›</span></button>
+      <button class="cmp-pill" type="button" data-cmp-son aria-pressed="true">Son</button>
+    </div>
   </header>
 
   <!-- intro -->
-  <section class="cf-ecran cf-intro is-on" data-cf-intro aria-labelledby="cf-title">
-    <div class="cf-carte">
-      <p class="cf-kicker">Camp Nou · 01.05.2019 · Ligue des champions</p>
-      <h1 class="cf-title" id="cf-title"><span>404</span> — Tu t'es perdu.</h1>
-      <p class="cf-lead">Mets-le au fond pour revenir à l'accueil.</p>
-      <button class="cf-jouer" type="button" data-cf-jouer disabled>Jouer</button>
-      <p class="cf-aide">Glisse depuis le ballon vers le but&nbsp;: la vitesse du geste donne la puissance, sa courbe donne l'effet.</p>
+  <section class="cmp-ecran cmp-intro is-on" data-cmp-intro aria-labelledby="cmp-titre">
+    <div class="cmp-carte">
+      <p class="cmp-kicker">Erreur 404 · Page introuvable</p>
+      <h1 class="cmp-titre" id="cmp-titre">Tu cherchais une page.<br />On a trouvé une erreur.</h1>
+      <p class="cmp-lead">La plus grosse de toutes&nbsp;: comparer Messi et Ronaldo. On a quand même mis la balance en marche.</p>
+      <button class="cmp-bouton" type="button" data-cmp-lancer disabled>Chargement de la salle…</button>
     </div>
   </section>
 
-  <!-- messages courts (raté, aide) -->
-  <p class="cf-msg" data-cf-msg aria-live="polite"></p>
+  <!-- plantage : bug visuel + messages -->
+  <div class="cmp-bug" data-cmp-bug aria-hidden="true"><canvas data-cmp-bug-canvas></canvas></div>
+  <p class="cmp-bug-texte" data-cmp-bug-texte role="status" aria-live="assertive"></p>
 
-  <!-- but : seul retour possible vers le site -->
-  <section class="cf-ecran cf-but" data-cf-but aria-live="assertive" aria-label="But">
-    <h2 class="cf-but-titre">But&nbsp;!</h2>
-    <a class="cf-retour" href="/" data-cf-retour>Retour à l'accueil</a>
+  <!-- la question -->
+  <section class="cmp-ecran cmp-question" data-cmp-question aria-labelledby="cmp-q">
+    <div class="cmp-carte">
+      <p class="cmp-kicker">Dernière chance</p>
+      <h2 class="cmp-titre" id="cmp-q">Qui est le meilleur&nbsp;?</h2>
+      <div class="cmp-choix">
+        <button class="cmp-bouton cmp-bouton--messi" type="button" data-cmp-messi>Messi</button>
+        <button class="cmp-bouton cmp-bouton--ronaldo" type="button" data-cmp-ronaldo>Ronaldo</button>
+      </div>
+    </div>
   </section>
 
-  <!-- secours sans 3D -->
-  <div class="cf-secours" data-cf-secours>
-    <p class="cf-secours-texte"><span>404</span> Page introuvable.</p>
-    <a class="cf-retour" href="/">Retour à l'accueil</a>
-  </div>
+  <!-- bonne réponse -->
+  <section class="cmp-ecran cmp-fin" data-cmp-fin aria-live="assertive">
+    <div class="cmp-carte">
+      <h2 class="cmp-titre cmp-titre--or">Bonne réponse.</h2>
+      <p class="cmp-lead">Retour à l'accueil…</p>
+      <a class="cmp-lien" href="/">Retour à l'accueil</a>
+    </div>
+  </section>
 
-  <p class="cf-loading" data-cf-loading>Chargement du stade…</p>
-  <p class="cf-fps" data-cf-fps hidden></p>
+  <noscript><p class="cmp-noscript">Page introuvable. <a href="/">Retour à l'accueil</a></p></noscript>
 
-  <noscript><style>.cf-secours { display: grid !important; } .cf-intro, .cf-loading { display: none !important; }</style></noscript>
-
-  <script type="module" src="/js/coupfranc404.js" onerror="window.__cfSecours()"></script>
+  <script type="module" src="/js/comparaison/question.js"></script>
+  <script type="module" src="/js/comparaison404.js" onerror="window.__cmpSecours()"></script>
 </body>
 </html>

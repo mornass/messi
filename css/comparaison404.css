@@ -1,0 +1,157 @@
+/* =========================================================
+   404 — « Comparaison impossible »
+   Palette du site : marine, blanc cassé, grenat ; doré pour les trophées.
+   ========================================================= */
+:root {
+  --navy: #0B1F3A;
+  --navy-deep: #050d1a;
+  --offwhite: #F6F5F0;
+  --grenat: #A50044;
+  --or: #D4AF37;
+  --or-clair: #F1D98A;
+  --font-display: "Archivo", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--navy-deep);
+  color: var(--offwhite);
+  font-family: var(--font-display);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+body { overscroll-behavior: none; touch-action: manipulation; }
+button { font: inherit; color: inherit; }
+:where(a, button):focus-visible { outline: 2px solid var(--or); outline-offset: 4px; }
+
+.cmp-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.cmp-vignette {
+  position: fixed; inset: 0; pointer-events: none;
+  background: radial-gradient(110% 85% at 50% 45%, transparent 50%, rgba(5, 13, 26, 0.7) 100%);
+}
+.cmp-sans-3d .cmp-canvas, .cmp-sans-3d .cmp-vignette { display: none; }
+.cmp-sans-3d body {
+  background:
+    radial-gradient(60% 50% at 50% 30%, rgba(212, 175, 55, 0.12), transparent 70%),
+    linear-gradient(var(--navy), var(--navy-deep));
+}
+
+/* ---------- barre du haut ---------- */
+.cmp-top {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+  display: flex; justify-content: space-between; align-items: center;
+  padding: calc(14px + var(--safe-t)) 18px 0;
+  pointer-events: none;
+}
+.cmp-brand { font-weight: 900; font-style: italic; font-stretch: 112%; font-size: 1.15rem; }
+.cmp-actions { display: flex; gap: 8px; pointer-events: auto; }
+.cmp-pill {
+  padding: 0.55em 1em;
+  border: 1px solid color-mix(in srgb, var(--offwhite) 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--navy) 55%, transparent);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  font-family: var(--font-mono); font-size: 0.72rem; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer;
+}
+.cmp-pill[aria-pressed="false"] { opacity: 0.55; text-decoration: line-through; }
+
+/* ---------- écrans ---------- */
+.cmp-ecran {
+  position: fixed; inset: 0; z-index: 15;
+  display: grid; place-items: center;
+  padding: calc(24px + var(--safe-t)) 20px calc(24px + var(--safe-b));
+  opacity: 0; visibility: hidden;
+  transition: opacity 0.5s ease, visibility 0s linear 0.5s;
+}
+.cmp-ecran.is-on { opacity: 1; visibility: visible; transition: opacity 0.5s ease; }
+.cmp-intro { background: radial-gradient(80% 70% at 50% 55%, rgba(5, 13, 26, 0.45), rgba(5, 13, 26, 0.9)); }
+.cmp-question, .cmp-fin { background: radial-gradient(80% 70% at 50% 50%, rgba(11, 31, 58, 0.55), rgba(5, 13, 26, 0.92)); }
+.cmp-carte { max-width: 38rem; text-align: center; }
+.cmp-kicker {
+  margin: 0 0 1rem;
+  font-family: var(--font-mono); font-size: 0.74rem; font-weight: 500;
+  letter-spacing: 0.16em; text-transform: uppercase;
+  color: color-mix(in srgb, var(--offwhite) 75%, transparent);
+}
+.cmp-kicker::before, .cmp-kicker::after {
+  content: ""; display: inline-block; width: 1.6em; height: 2px; margin: 0 0.7em;
+  vertical-align: middle; background: var(--grenat);
+}
+.cmp-titre {
+  margin: 0;
+  font-weight: 900; font-style: italic; font-stretch: 112%;
+  font-size: clamp(2rem, 5.6vw, 4rem); line-height: 1;
+  letter-spacing: -0.02em; text-transform: uppercase; text-wrap: balance;
+}
+.cmp-titre--or {
+  background: linear-gradient(180deg, var(--or-clair), var(--or) 55%, #9c7a1c);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.cmp-lead {
+  margin: 1.1rem auto 1.8rem; max-width: 28rem;
+  font-size: clamp(1rem, 1.7vw, 1.15rem); line-height: 1.5;
+  color: color-mix(in srgb, var(--offwhite) 88%, transparent);
+}
+.cmp-bouton, .cmp-lien {
+  display: inline-block;
+  padding: 0.95em 2.2em;
+  border: 0; border-radius: 999px;
+  background: var(--offwhite); color: var(--navy);
+  font-weight: 900; font-style: italic; font-size: 1rem;
+  letter-spacing: 0.06em; text-transform: uppercase; text-decoration: none;
+  cursor: pointer; box-shadow: 0 10px 40px rgba(5, 13, 26, 0.5);
+  transition: background 0.3s ease, color 0.3s ease, transform 0.2s ease, opacity 0.3s ease;
+}
+.cmp-bouton:hover, .cmp-lien:hover { background: var(--grenat); color: var(--offwhite); }
+.cmp-bouton:active { transform: scale(0.97); }
+.cmp-bouton:disabled { opacity: 0.45; cursor: progress; }
+.cmp-choix { display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap; margin-top: 2rem; }
+.cmp-bouton--messi { background: linear-gradient(180deg, var(--or-clair), var(--or)); color: var(--navy); min-width: 10rem; }
+.cmp-bouton--ronaldo { min-width: 10rem; }
+/* le bouton Ronaldo s'enfuit : il quitte la carte et glisse ailleurs */
+.cmp-bouton--ronaldo.a-fui { z-index: 30; transition: left 0.22s cubic-bezier(0.2, 0.9, 0.2, 1), top 0.22s cubic-bezier(0.2, 0.9, 0.2, 1), background 0.3s ease; }
+.cmp-fin .cmp-lien { margin-top: 0.4rem; background: transparent; color: var(--offwhite); box-shadow: none; text-decoration: underline; font-size: 0.85rem; }
+
+/* ---------- plantage : calque de bug ---------- */
+.cmp-bug {
+  position: fixed; inset: 0; z-index: 25; pointer-events: none; opacity: 0;
+  mix-blend-mode: screen;
+}
+.cmp-bug canvas { width: 100%; height: 100%; image-rendering: pixelated; transform: translateX(var(--dx, 0)); }
+.cmp-bug.is-on { opacity: 1; }
+.cmp-plante .cmp-canvas { filter: saturate(0.6) contrast(1.2); }
+
+.cmp-bug-texte {
+  position: fixed; left: 50%; top: 50%; z-index: 26; margin: 0;
+  width: min(92vw, 60rem);
+  transform: translate(-50%, -50%);
+  text-align: center;
+  font-family: var(--font-mono); font-weight: 600;
+  font-size: clamp(1.3rem, 4.2vw, 2.8rem); line-height: 1.25;
+  letter-spacing: 0.02em; text-transform: uppercase;
+  color: var(--offwhite);
+  opacity: 0; pointer-events: none;
+  text-shadow: 0 0 30px rgba(5, 13, 26, 0.9);
+}
+.cmp-bug-texte.is-on { opacity: 1; animation: cmp-tremble 2.6s steps(1) infinite; }
+.cmp-bug-texte::before, .cmp-bug-texte::after {
+  content: attr(data-texte); position: absolute; inset: 0; mix-blend-mode: screen; pointer-events: none;
+}
+.cmp-bug-texte::before { color: var(--grenat); transform: translate(-3px, 1px); clip-path: inset(0 0 52% 0); animation: cmp-coupe 1.7s steps(1) infinite; }
+.cmp-bug-texte::after { color: #2c7bff; transform: translate(3px, -1px); clip-path: inset(48% 0 0 0); animation: cmp-coupe 1.3s steps(1) infinite reverse; }
+@keyframes cmp-tremble { 0%, 92% { transform: translate(-50%, -50%); } 93% { transform: translate(-51%, -49%) skewX(-6deg); } 95% { transform: translate(-49%, -51%); } 97% { transform: translate(-50.5%, -50%) skewX(4deg); } }
+@keyframes cmp-coupe { 0% { clip-path: inset(0 0 60% 0); } 25% { clip-path: inset(30% 0 40% 0); } 50% { clip-path: inset(70% 0 5% 0); } 75% { clip-path: inset(10% 0 75% 0); } }
+
+.cmp-noscript { position: fixed; inset: 0; display: grid; place-content: center; margin: 0; font-family: var(--font-mono); }
+.cmp-noscript a { color: var(--offwhite); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cmp-ecran { transition: none; }
+  .cmp-bug-texte.is-on, .cmp-bug-texte::before, .cmp-bug-texte::after { animation: none; }
+}
